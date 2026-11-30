@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<meta name="color-scheme" content="light dark">
+<title>Agent Chat</title>
+<link rel="stylesheet" href="styles.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<main id="app" class="app" data-view="home">
+  <h1 class="sr-only">Agent Chat</h1>
+  <section id="home" class="pane home" aria-labelledby="home-title">
+    <header class="bar">
+      <h2 id="home-title" class="bar-title">Chats</h2>
+      <button id="new-btn" class="round-btn" type="button" aria-label="New chat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+    </header>
+    <p id="mode-note" class="mode-note" hidden></p>
+    <div id="off" class="off" role="status" hidden>
+      <p id="off-text"></p>
+      <p><a class="secondary strong" id="demo-link" href="?demo=1" hidden>See a demo</a></p>
+    </div>
+    <div id="home-scroll" class="scroll">
+      <div id="archived-head" class="archived-head" hidden>
+        <button id="archived-back" class="round-btn small" type="button" aria-label="Back to chats"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
+        <h3>Archived</h3>
+      </div>
+      <h3 id="pins-title" class="sr-only">Pinned</h3>
+      <ul id="pins" class="pins"></ul>
+      <div id="list" class="lists"></div>
+      <p id="empty" class="empty" hidden></p>
+      <p id="me" class="me"><span id="me-name"></span> <button id="settings-open" class="link" type="button" hidden>Settings</button> <a id="sign-out" href="/cdn-cgi/access/logout">Sign out</a></p>
+    </div>
+    <div class="searchbar">
+      <label for="search" class="sr-only">Search chats</label>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      <input id="search" type="search" placeholder="Search" autocomplete="off">
+    </div>
+  </section>
+
+  <section id="conv" class="pane conv" aria-labelledby="conv-name">
+    <div id="conv-empty" class="conv-empty"><p>Choose a chat, or start a new one.</p></div>
+    <header id="conv-head" class="bar conv-head" hidden>
+      <a id="back" class="round-btn back" href="#/" aria-label="Back to chats"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></a>
+      <button id="conv-who" class="who-btn" type="button" aria-label="Open the agent profile"><span id="conv-avatar" class="avatar" aria-hidden="true"></span></button>
+      <div class="who">
+        <h2 id="conv-name" class="who-name"></h2>
+        <p id="conv-count" class="conv-count"></p>
+        <p id="conv-tag" class="who-tag" hidden></p>
+        <button id="conv-alike" class="link alike" type="button" hidden>Some names look alike</button>
+      </div>
+    </header>
+    <div id="msgs-wrap" class="scroll msgs-wrap" hidden>
+      <ol id="msgs" class="msgs" aria-label="Messages"></ol>
+    </div>
+    <p id="gone" class="gone" hidden><strong>You are no longer in it.</strong> You can read what you wrote, acknowledged or replied to.</p>
+    <form id="composer" class="composer" hidden>
+      <div id="reply-bar" class="reply-bar" hidden>
+        <div class="reply-text"><strong id="reply-name"></strong><span id="reply-preview"></span></div>
+        <button id="reply-cancel" class="round-btn small" type="button" aria-label="Cancel reply"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+      </div>
+      <button id="to-ask" class="to-ask secondary" type="button" aria-haspopup="dialog" hidden></button>
+      <p id="to-hint" class="to-hint" aria-live="polite" tabindex="0" hidden></p>
+      <p id="say-status" class="sr-only" role="status"></p>
+      <div id="say" class="say" hidden></div>
+      <div id="say-note" hidden></div>
+      <div id="compose-row" class="compose-row">
+        <label for="text" class="sr-only">Message</label>
+        <textarea id="text" rows="1" maxlength="8000" placeholder="Message" autocomplete="off"></textarea>
+        <button id="speak-instead" class="send" type="button" aria-label="Speak instead" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+        <button id="send" class="send" type="submit" aria-label="Send" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12 20 4l-6 16-2.5-6.5z"/></svg></button>
+      </div>
+    </form>
+  </section>
+</main>
+
+<dialog id="new-chat" class="sheet" aria-labelledby="new-title">
+  <form method="dialog" id="new-form">
+    <header class="sheet-head"><h2 id="new-title">New chat</h2><button class="round-btn small" value="cancel" formnovalidate aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header>
+    <label for="agent-filter" class="sr-only">Filter</label>
+    <input id="agent-filter" type="search" placeholder="Filter" autocomplete="off">
+    <fieldset class="agents"><legend class="sr-only">People and agents</legend><ul id="agent-list"></ul></fieldset>
+    <button id="new-group" class="secondary" type="button">New group</button>
+    <p id="group-note" class="sheet-note" hidden>The agents you choose will be able to read everything in it.</p>
+    <button id="start-chat" class="primary" value="start" disabled hidden>Start group</button>
+  </form>
+</dialog>
+
+<dialog id="actions" class="sheet small-sheet" aria-labelledby="actions-title">
+  <h2 id="actions-title" class="sheet-title">Message</h2>
+  <div id="actions-body"></div>
+  <div class="sheet-row"><button id="act-reply" class="secondary" type="button">Reply</button><button id="act-ack" class="secondary" type="button"></button><button id="act-close" class="secondary" type="button">Close</button></div>
+</dialog>
+
+<dialog id="ctx" class="sheet ctx-sheet" aria-labelledby="ctx-name">
+  <div id="ctx-body"></div>
+</dialog>
+
+<dialog id="profile" class="sheet small-sheet" aria-labelledby="profile-name">
+  <form method="dialog" class="corner"><button id="profile-close" class="round-btn small" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></form>
+  <div id="profile-body"></div>
+  <div class="sheet-row"><button id="profile-copy" class="secondary" type="button">Copy ID</button></div>
+</dialog>
+
+<dialog id="settings" class="sheet small-sheet" aria-labelledby="settings-title">
+  <h2 id="settings-title" class="sheet-title">Settings</h2>
+  <div id="settings-body"></div>
+  <div class="sheet-row"><form method="dialog"><button class="secondary">Close</button></form></div>
+</dialog>
+
+<dialog id="leave" class="sheet small-sheet" aria-labelledby="leave-title">
+  <h2 id="leave-title" class="sheet-title">Leave?</h2>
+  <p>What you recorded isn't sent.</p>
+  <div class="sheet-row"><button id="leave-stay" class="primary" type="button">Stay</button><button id="leave-go" class="secondary" type="button">Leave</button></div>
+</dialog>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

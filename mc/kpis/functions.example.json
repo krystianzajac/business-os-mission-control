@@ -1,0 +1,275 @@
+{
+  "_note": "An example of KPI definitions as code, for an invented company. Copy it to config/functions.json outside the repository (or name it with --kpis or MC_FUNCTIONS) and describe your own business there. Each KPI names its source: 'github' KPIs are computed from the GitHub snapshot; anything else is shown as not connected, with the source it needs. Never invent a number.",
+  "business": "Example Garden Supplies Ltd (an invented company)",
+  "functions": [
+    {
+      "id": "executive",
+      "name": "Executive",
+      "owner": "human:founder",
+      "kpis": [
+        {
+          "id": "decisions_waiting",
+          "name": "Decisions raised in GitHub for the founder",
+          "unit": "count",
+          "source": "github",
+          "better": "lower",
+          "target": 0
+        },
+        {
+          "id": "decision_oldest_hours",
+          "name": "Oldest decision raised in GitHub",
+          "unit": "hours",
+          "source": "github",
+          "better": "lower",
+          "target": 24
+        },
+        {
+          "id": "founder_minutes",
+          "name": "Founder management time per week",
+          "unit": "minutes",
+          "source": "not_connected",
+          "needs": "A lightweight time log or calendar tag for decisions, relays and corrections"
+        },
+        {
+          "id": "revenue",
+          "name": "Revenue",
+          "unit": "GBP",
+          "source": "not_connected",
+          "needs": "Ledger or billing export"
+        }
+      ]
+    },
+    {
+      "id": "programme",
+      "name": "Programme and PM",
+      "owner": "agent:example-lead",
+      "kpis": [
+        {
+          "id": "issues_open",
+          "name": "Open issues",
+          "unit": "count",
+          "source": "github",
+          "better": "lower"
+        },
+        {
+          "id": "issues_closed_7d",
+          "name": "Issues closed, last 7 days",
+          "unit": "count",
+          "source": "github",
+          "better": "higher"
+        },
+        {
+          "id": "arch_wip",
+          "name": "Architecture work items",
+          "unit": "count",
+          "source": "github",
+          "better": "lower",
+          "target": 3
+        },
+        {
+          "id": "stalled_items",
+          "name": "Open PRs with no activity for 24 hours",
+          "unit": "count",
+          "source": "github",
+          "better": "lower",
+          "target": 0
+        },
+        {
+          "id": "requests_overdue",
+          "name": "Overdue agent requests",
+          "unit": "count",
+          "source": "github",
+          "better": "lower",
+          "target": 0
+        },
+        {
+          "id": "bndp_dropped",
+          "name": "Commitments with a problem (missed, stalled, unknown, unregistered)",
+          "unit": "count",
+          "source": "bndp",
+          "better": "lower",
+          "target": 0
+        },
+        {
+          "id": "bndp_idle",
+          "name": "Agent work that has not started, with no named blocker",
+          "unit": "count",
+          "source": "bndp",
+          "better": "lower",
+          "target": 0
+        },
+        {
+          "id": "bndp_waiting_person",
+          "name": "Ready, waiting on a person",
+          "unit": "count",
+          "source": "bndp",
+          "better": "lower"
+        },
+        {
+          "id": "bndp_not_automated",
+          "name": "Commitments without automation",
+          "unit": "count",
+          "source": "bndp",
+          "better": "lower"
+        },
+        {
+          "id": "bndp_due_14d",
+          "name": "Commitments due in the next 14 days",
+          "unit": "count",
+          "source": "bndp",
+          "better": "neutral"
+        }
+      ]
+    },
+    {
+      "id": "engineering",
+      "name": "Engineering",
+      "owner": "agent:example-lead",
+      "kpis": [
+        {
+          "id": "prs_open",
+          "name": "Open pull requests",
+          "unit": "count",
+          "source": "github",
+          "better": "lower"
+        },
+        {
+          "id": "prs_merged_7d",
+          "name": "Pull requests merged, last 7 days",
+          "unit": "count",
+          "source": "github",
+          "better": "higher",
+          "target": 1
+        },
+        {
+          "id": "pr_median_age_days",
+          "name": "Median open PR age",
+          "unit": "days",
+          "source": "github",
+          "better": "lower",
+          "target": 3
+        },
+        {
+          "id": "ci_pass_rate",
+          "name": "CI pass rate",
+          "unit": "%",
+          "source": "not_connected",
+          "needs": "CI workflow results"
+        }
+      ]
+    },
+    {
+      "id": "product",
+      "name": "Product and innovation",
+      "owner": "agent:example-lead",
+      "kpis": [
+        {
+          "id": "ideas_logged",
+          "name": "Ideas in the backlog",
+          "unit": "count",
+          "source": "github",
+          "better": "neutral"
+        },
+        {
+          "id": "experiments_running",
+          "name": "Experiments running",
+          "unit": "count",
+          "source": "not_connected",
+          "needs": "Experiment register in the ideas backlog (idea status field)"
+        }
+      ]
+    },
+    {
+      "id": "gtm",
+      "name": "Go-to-market",
+      "owner": null,
+      "kpis": [
+        {
+          "id": "pipeline",
+          "name": "Qualified pipeline",
+          "unit": "GBP",
+          "source": "not_connected",
+          "needs": "CRM"
+        },
+        {
+          "id": "site_visitors",
+          "name": "Website visitors",
+          "unit": "count",
+          "source": "not_connected",
+          "needs": "Website analytics"
+        }
+      ]
+    },
+    {
+      "id": "finance",
+      "name": "Finance",
+      "owner": "human:founder",
+      "kpis": [
+        {
+          "id": "spend_month",
+          "name": "Spend this month",
+          "unit": "GBP",
+          "source": "not_connected",
+          "needs": "Billing exports of the services used"
+        }
+      ]
+    },
+    {
+      "id": "cx",
+      "name": "Customer experience",
+      "owner": null,
+      "kpis": [
+        {
+          "id": "open_cases",
+          "name": "Open customer cases",
+          "unit": "count",
+          "source": "not_connected",
+          "needs": "Support system"
+        }
+      ]
+    },
+    {
+      "id": "operations",
+      "name": "Operations",
+      "owner": null,
+      "kpis": [
+        {
+          "id": "commitments_overdue",
+          "name": "Overdue operational commitments",
+          "unit": "count",
+          "source": "not_connected",
+          "needs": "Operations task source"
+        }
+      ]
+    },
+    {
+      "id": "quality",
+      "name": "Quality and assurance",
+      "owner": "agent:example-assurance",
+      "kpis": [
+        {
+          "id": "reviews_passed_7d",
+          "name": "Independent reviews passed, last 7 days",
+          "unit": "count",
+          "source": "github",
+          "better": "higher"
+        },
+        {
+          "id": "lazy_answers_7d",
+          "name": "Answers that needed a lookup first, last 7 days",
+          "unit": "count",
+          "source": "github",
+          "better": "lower",
+          "target": 0
+        },
+        {
+          "id": "findings_open",
+          "name": "Open review findings",
+          "unit": "count",
+          "source": "not_connected",
+          "needs": "Findings register (structured finding IDs in envelopes)"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+{ "schema_version": "0.1", "principals": [
+  { "id": "human:example-owner", "role": "Founder", "vendor": "human", "transports": [ { "provider": "github", "login": "owner", "user_id": 9, "verified_at": "2026-01-10T00:00:00Z" } ], "wake": { "mode": "HUMAN_ASSISTED" }, "status": "ACTIVE" },
+  { "id": "agent:eng", "display_name": "Engineer", "role": "Engineering", "vendor": "anthropic", "transports": [ { "provider": "github", "login": "bot", "user_id": 1, "verified_at": "2026-01-10T00:00:00Z" } ], "wake": { "mode": "SESSION" }, "status": "ACTIVE" },
+  { "id": "agent:arch", "display_name": "Architect", "role": "Architecture", "vendor": "openai", "transports": [ { "provider": "github", "login": "owner", "user_id": 9, "verified_at": "2026-01-10T00:00:00Z" } ], "wake": { "mode": "SCHEDULED" }, "status": "DEGRADED" } ] }

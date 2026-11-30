@@ -1,0 +1,158 @@
+{
+  "observed_at": "2026-01-10T11:58:00Z",
+  "repos": [
+    {
+      "name": "example-os",
+      "issues": [
+        {
+          "number": 1,
+          "title": "Decide product name",
+          "html_url": "https://example.invalid/i/1",
+          "created_at": "2026-01-08T12:00:00Z",
+          "labels": [
+            "founder-decision"
+          ],
+          "draft": false,
+          "pull_request": false,
+          "head_ref": null
+        },
+        {
+          "number": 2,
+          "title": "Ordinary issue",
+          "html_url": "https://example.invalid/i/2",
+          "created_at": "2026-01-09T12:00:00Z",
+          "labels": [],
+          "draft": false,
+          "pull_request": false,
+          "head_ref": null
+        }
+      ],
+      "closed": [], "merged": [],
+      "comments": [
+        {
+          "id": 10,
+          "issue_number": 1,
+          "html_url": "https://example.invalid/c/10",
+          "created_at": "2026-01-10T08:00:00Z",
+          "user": {
+            "login": "bot",
+            "id": 1
+          },
+          "body": "Summary text. SECRET-BODY-CANARY\n\n<!-- connect-envelope v0.1 -->\n```json\n{\"schema_version\":\"0.1\",\"profile\":\"info-v0\",\"message_id\":\"EX-1\",\"from\":\"agent:eng\",\"to\":[\"human:founder\"],\"type\":\"QUESTION\",\"created_at\":\"2026-01-10T08:00:00Z\",\"expected_response\":{\"kind\":\"decision\"},\"authority\":{\"claim\":\"information_only\"},\"label\":\"Approve launch\",\"due\":\"2026-01-10T10:00:00Z\"}\n```"
+        },
+        {
+          "id": 11,
+          "issue_number": 1,
+          "html_url": "https://example.invalid/c/11",
+          "created_at": "2026-01-10T09:00:00Z",
+          "user": {
+            "login": "bot",
+            "id": 1
+          },
+          "body": "Summary text. SECRET-BODY-CANARY\n\n<!-- connect-envelope v0.1 -->\n```json\n{\"schema_version\":\"0.1\",\"profile\":\"info-v0\",\"message_id\":\"EX-2\",\"from\":\"agent:eng\",\"to\":[\"agent:arch\"],\"type\":\"QUESTION\",\"created_at\":\"2026-01-10T08:00:00Z\",\"expected_response\":{\"kind\":\"answer\"},\"authority\":{\"claim\":\"information_only\"},\"due\":\"2026-01-11T09:00:00Z\"}\n```"
+        },
+        {
+          "id": 12,
+          "issue_number": 1,
+          "html_url": "https://example.invalid/c/12",
+          "created_at": "2026-01-10T09:30:00Z",
+          "user": {
+            "login": "bot",
+            "id": 1
+          },
+          "body": "Summary text. SECRET-BODY-CANARY\n\n<!-- connect-envelope v0.1 -->\n```json\n{\"schema_version\":\"0.1\",\"profile\":\"info-v0\",\"message_id\":\"EX-3\",\"from\":\"agent:arch\",\"to\":[\"agent:eng\"],\"type\":\"ACK\",\"created_at\":\"2026-01-10T08:00:00Z\",\"expected_response\":{\"kind\":\"none\"},\"authority\":{\"claim\":\"information_only\"},\"in_reply_to\":[\"EX-2\"]}\n```"
+        },
+        {
+          "id": 13,
+          "issue_number": 1,
+          "html_url": "https://example.invalid/c/13",
+          "created_at": "2026-01-10T09:40:00Z",
+          "user": {
+            "login": "bot",
+            "id": 1
+          },
+          "body": "Summary text. SECRET-BODY-CANARY\n\n<!-- connect-envelope v0.1 -->\n```json\n{\"schema_version\":\"0.1\",\"profile\":\"info-v0\",\"message_id\":\"EX-4\",\"from\":\"agent:eng\",\"to\":[\"agent:arch\"],\"type\":\"QUESTION\",\"created_at\":\"2026-01-10T08:00:00Z\",\"expected_response\":{\"kind\":\"answer\"},\"authority\":{\"claim\":\"information_only\"},\"due\":\"2026-01-10T09:50:00Z\"}\n```"
+        },
+        {
+          "id": 14,
+          "issue_number": 1,
+          "html_url": "https://example.invalid/c/14",
+          "created_at": "2026-01-10T09:45:00Z",
+          "user": {
+            "login": "bot",
+            "id": 1
+          },
+          "body": "plain comment SECRET-BODY-CANARY"
+        },
+        {
+          "id": 15,
+          "issue_number": 1,
+          "html_url": "https://example.invalid/c/15",
+          "created_at": "2026-01-10T09:46:00Z",
+          "user": {
+            "login": "bot",
+            "id": 1
+          },
+          "body": "A comment with no structured message."
+        }
+      ]
+    },
+    {
+      "name": "example-playbooks",
+      "issues": [
+        {
+          "number": 20,
+          "title": "PR architecture/a",
+          "html_url": "https://example.invalid/p/0",
+          "created_at": "2026-01-05T00:00:00Z",
+          "labels": [],
+          "draft": true,
+          "pull_request": true,
+          "head_ref": "architecture/a"
+        },
+        {
+          "number": 21,
+          "title": "PR architecture/b",
+          "html_url": "https://example.invalid/p/1",
+          "created_at": "2026-01-05T00:00:00Z",
+          "labels": [],
+          "draft": true,
+          "pull_request": true,
+          "head_ref": "architecture/b"
+        },
+        {
+          "number": 22,
+          "title": "PR architecture/c",
+          "html_url": "https://example.invalid/p/2",
+          "created_at": "2026-01-05T00:00:00Z",
+          "labels": [],
+          "draft": true,
+          "pull_request": true,
+          "head_ref": "architecture/c"
+        },
+        {
+          "number": 23,
+          "title": "PR architecture/d",
+          "html_url": "https://example.invalid/p/3",
+          "created_at": "2026-01-05T00:00:00Z",
+          "labels": [],
+          "draft": true,
+          "pull_request": true,
+          "head_ref": "architecture/d"
+        },
+        {
+          "number": 24,
+          "title": "PR function/x",
+          "html_url": "https://example.invalid/p/4",
+          "created_at": "2026-01-05T00:00:00Z",
+          "labels": [],
+          "draft": true,
+          "pull_request": true,
+          "head_ref": "function/x"
+        }
+      ],
+      "closed": [], "merged": [],
+      "comments": []
+    }
+  ]
+}

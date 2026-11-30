@@ -1,0 +1,13 @@
+{
+  "schema_version": "0.1",
+  "principals": [
+    { "id": "human:owner", "display_name": "Owner", "role": "Founder", "vendor": "human", "emails": ["owner@example.com"], "chat_access": "all", "transports": [], "wake": { "mode": "HUMAN_ASSISTED" }, "status": "ACTIVE" },
+    { "id": "human:ops-manager", "display_name": "Ops manager", "role": "Operations", "vendor": "human", "emails": ["ops@example.com"], "transports": [], "wake": { "mode": "HUMAN_ASSISTED" }, "status": "ACTIVE" },
+    { "id": "agent:gtm", "display_name": "Remy", "role": "GTM", "vendor": "anthropic", "model": "Example model 1", "transports": [], "wake": { "mode": "EVENT" }, "status": "ACTIVE" },
+    { "id": "agent:engineering-lead", "display_name": "Otto", "role": "Engineering lead", "vendor": "anthropic", "transports": [], "wake": { "mode": "SESSION" }, "status": "ACTIVE" },
+    { "id": "agent:assurance-reviewer", "display_name": "Vera", "role": "Assurance reviewer", "vendor": "openai", "transports": [], "wake": { "mode": "SCHEDULED", "cadence": "Every 2 hours" }, "status": "ACTIVE" },
+    { "id": "agent:strategic-reviewer", "display_name": "Juno", "role": "Strategic reviewer", "vendor": "google", "transports": [], "wake": { "mode": "EVENT" }, "status": "ACTIVE" },
+    { "id": "agent:researcher", "display_name": "Pax", "role": "Research", "vendor": "other", "transports": [], "wake": { "mode": "HUMAN_ASSISTED" }, "status": "DEGRADED" },
+    { "id": "agent:finance", "display_name": "Nell", "role": "Finance", "vendor": "openai", "transports": [], "wake": { "mode": "SCHEDULED", "cadence": "Daily at 08:00" }, "status": "ACTIVE" }
+  ]
+}

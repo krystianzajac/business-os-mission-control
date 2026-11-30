@@ -1,0 +1,14 @@
+{
+  "name": "mission-control-v0",
+  "version": "0.1.0-candidate",
+  "private": true,
+  "type": "module",
+  "description": "Mission Control v0: source-backed, read-only status and founder decision queue generated from GitHub.",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "check:layout": "node tools/layout-check.mjs",
+    "status:fixture": "node tools/status.mjs --input fixtures/snapshot.json --now 2026-01-10T12:00:00Z --out out/STATUS.fixture.md && cat out/STATUS.fixture.md",
+    "prestatus:fixture": "mkdir -p out"
+  }
+}

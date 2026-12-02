@@ -5,6 +5,7 @@ import { mkdtempSync } from '../tools/temp.mjs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { snapshotDoubt } from '../tools/status.mjs';
+import { section, row, line, text, both } from './pages.mjs';
 import { buildModel } from '../tools/model.mjs';
 import { build, applyBndp } from '../tools/build.mjs';
 import { calmState } from '../tools/foryou.mjs';
@@ -18,14 +19,14 @@ const item = (o) => ({ occurrence_id: 'W@2026-01-12', responsibility_id: 'W', ti
 const world = () => ({
   snapshot: { observed_at: AT, repos: [{ name: 'r', issues: [issue()], comments: [], closed: [], merged: [] }] },
   commitments: { from: AT, to: '2026-01-24T12:00:00Z', items: [item()], ready_open: [], exceptions: [{ level: 'info', kind: 'not_automated', occurrence_id: null, responsibility_id: 'W', acting_owner: 'agent:eng' }] },
-  asks: { generated_at: AT, asks: [] },
+  asks: { generated_at: AT, answers_read_at: AT, asks: [] },
 });
 const load = (w, extra) => Object.assign(buildModel(w.snapshot, defs, dir, NOW), { commitments: w.commitments, asks: w.asks }, extra);
-const html = (w, extra) => { const out = mkdtempSync(join(tmpdir(), 'mck-')); build(load(w, extra), out); return readFileSync(join(out, 'index.html'), 'utf8'); };
-const CALM = /Nothing needs you right now|Nothing requires your attention|No commitments are late|class="calm (big|mid)/;
+const html = (w, extra) => { const out = mkdtempSync(join(tmpdir(), 'mck-')); build(load(w, extra), out); return readFileSync(join(out, 'index.html'), 'utf8') + readFileSync(join(out, 'records.html'), 'utf8'); };
+const CALM = /Nothing is waiting for you|Nothing (else )?we track|class="calm (big|mid)/;
 
 test('calm needs every source to prove its shape, read and age', () => {
-  assert.equal(calmState(load(world())).calm, true); assert.match(html(world()), /Nothing needs you right now/);
+  assert.equal(calmState(load(world())).calm, true); assert.match(html(world()), /Nothing is waiting for you/);
 });
 
 const JUNK = [undefined, null, {}, 'x', 5, true, [null], [5], ['x'], [[]]];
@@ -74,8 +75,8 @@ test('breaking any one source is never calm, never crashes, and says the list ma
   for (const [name, f] of cases) {
     const w = world(); f(w); let h;
     assert.doesNotThrow(() => { h = html(w); }, name);
-    const s = h.slice(h.indexOf('id="for-you"'), h.indexOf('</section>'));
-    assert.doesNotMatch(s, CALM, name); assert.match(s, /may be incomplete/, name); assert.equal(calmState(load(w)).calm, false, name);
+    const s = section(h, 'waiting');
+    assert.doesNotMatch(s, CALM, name); assert.match(s, /We could not check (what waits for you|everything)/, name); assert.match(s, /What we could not check/, name); assert.equal(row(h, 'waiting').claim.count, '?', name); assert.doesNotMatch(row(h, 'waiting').claim.words, CALM, name); assert.equal(calmState(load(w)).calm, false, name);
   }
   assert.ok(cases.length > 100, String(cases.length));
 });
@@ -86,9 +87,9 @@ test('no model value at all is ever calm', () => {
   assert.equal(calmState({}).calm, false);
 });
 
-test('a readable envelope is no doubt; an open one for the founder is never calm', () => {
+test('a readable envelope is no doubt; one that asks the founder with no card is a problem, and adds nothing to For you', () => {
   const env = (e) => C(`${MARK}${JSON.stringify(e)}\n\`\`\`\n`); const w = world(); w.snapshot.repos[0].comments = [C('plain words'), env({ message_id: 'A-B-1', to: ['agent:eng'] }), env({ message_id: 'A-B-2', to: ['agent:eng'], expected_response: { kind: 'none' } })];
-  assert.equal(calmState(load(w)).calm, true); w.snapshot.repos[0].comments.push(env({ message_id: 'A-B-3', to: ['human:founder'], expected_response: { kind: 'decision' } })); assert.equal(calmState(load(w)).known, true); assert.equal(calmState(load(w)).calm, false);
+  assert.equal(calmState(load(w)).calm, true); w.snapshot.repos[0].comments.push(env({ message_id: 'A-B-3', to: ['human:founder'], expected_response: { kind: 'decision' } })); assert.equal(calmState(load(w)).known, true); assert.equal(calmState(load(w)).calm, true); assert.match(html(w), /Somebody asked for a decision/);
 });
 
 test('an unread GitHub source makes every GitHub number unknown, never 0 on target', () => {
@@ -96,14 +97,14 @@ test('an unread GitHub source makes every GitHub number unknown, never 0 on targ
     const w = world(); f(w); const m = load(w);
     for (const k of m.functions.flatMap((x) => x.kpis).filter((x) => x.source === 'github')) { assert.equal(k.value, null, k.id); assert.equal(k.status, 'unknown', k.id); }
     for (const a of m.agents) { assert.equal(a.accepted, null); assert.equal(a.lazy, null); assert.equal(a.wip, null); }
-    assert.match(html(w), /data-label="Working on now"><span class="small">unknown/);
+    assert.match(html(w), /data-label="Working on now">unknown/);
   }
-  const ok = load(world()); assert.equal(ok.functions.flatMap((x) => x.kpis).find((k) => k.id === 'decisions_waiting').value, 0); assert.equal(ok.agents[0].wip, 0); 
+  const ok = load(world()); assert.equal(ok.functions.flatMap((x) => x.kpis).find((k) => k.id === 'requests_overdue').value, 0); assert.equal(ok.agents[0].wip, 0); 
 });
 
 test('one unreadable envelope makes only the numbers read from envelopes unknown', () => {
   const w = world(); w.snapshot.repos[0].comments = [C(`${MARK}{\n\`\`\`\n`)]; const m = load(w); const k = (id) => m.functions.flatMap((x) => x.kpis).find((x) => x.id === id);
-  for (const id of ['decisions_waiting', 'decision_oldest_hours', 'requests_overdue']) { assert.equal(k(id).value, null, id); assert.equal(k(id).status, 'unknown', id); }
+  for (const id of ['requests_overdue']) { assert.equal(k(id).value, null, id); assert.equal(k(id).status, 'unknown', id); }
   for (const id of ['issues_open', 'prs_open', 'stalled_items']) assert.notEqual(k(id).value, null, id);
   for (const a of m.agents) assert.equal(a.wip, null); assert.equal(calmState(m).calm, false);
 });
@@ -126,21 +127,24 @@ test('a date with no time proves no age, even just after midnight; a read error 
 });
 
 test('one open thing for a person is never calm', () => {
-  const r = world(); r.commitments.ready_open = [item({ occurrence_id: 'F@2026-03-30', due_at: '2026-03-30T17:00:00Z', acting_owner: 'human:founder' })]; assert.equal(calmState(load(r)).known, true); assert.equal(calmState(load(r)).calm, false); assert.match(html(r), /For you \(1\)/);
+  const r = world(); r.commitments.ready_open = [item({ occurrence_id: 'F@2026-03-30', due_at: '2026-03-30T17:00:00Z', acting_owner: 'human:founder' })]; assert.equal(calmState(load(r)).known, true); assert.equal(calmState(load(r)).calm, false); assert.equal(row(html(r), 'waiting').claim.count, '1');
   const agent = world(); agent.commitments.ready_open = [item()]; assert.equal(calmState(load(agent)).calm, true);
   const closedOrphan = world(); closedOrphan.commitments.exceptions = [{ level: 'info', kind: 'orphan_record', occurrence_id: 'X@2026-01-01', responsibility_id: 'X', acting_owner: null }]; assert.equal(calmState(load(closedOrphan)).calm, true, 'a closed record nobody needs is no doubt');
   for (const state of ['superseded', 'cancelled', 'completed']) { const s = world(); s.commitments.items = [item({ state })]; assert.equal(calmState(load(s)).calm, true, state); }
   const w = world(); w.commitments.items = [item({ acting_owner: 'human:founder' })]; assert.equal(calmState(load(w)).calm, false);
   const a = world(); a.asks.asks = [{ n: 1, id: 'RR-CMT-001', kind: 'task', question: 'Q', options: [], due_at: '2026-01-12T17:00:00Z', answered: null }]; assert.equal(calmState(load(a)).calm, false);
-  const g = world(); g.snapshot.repos[0].issues = [issue({ labels: ['founder-decision'] })]; assert.equal(calmState(load(g)).calm, false);
+  const g = world(); g.snapshot.repos[0].issues = [issue({ labels: ['founder-decision'] })]; assert.equal(calmState(load(g)).calm, true, 'GitHub adds nothing'); assert.match(html(g), /Somebody asked for a decision/);
 });
 
 test('a bare array of asks still shows its cards, but its age is unknown', () => {
   const w = world(); w.asks = [{ n: 1, id: 'RR-CMT-001', kind: 'task', question: 'Bare card', options: [], due_at: '2026-01-12T17:00:00Z' }];
-  const h = html(w); assert.match(h, /Bare card/); assert.match(h, /may be incomplete/); assert.match(h, /cards list: age unknown/i);
+  const h = html(w); assert.match(h, /Bare card/); assert.match(h, /This list may be missing something/); assert.match(section(h, 'waiting'), /The list of what waits for you: we could not read all of it, or it is too old/);
 });
 
-test('"No commitments are late" is said only when the commitments are proven read, and a problem count is unknown otherwise', () => {
-  assert.match(html(world()), /No commitments are late/);
-  for (const f of [(w) => { w.commitments.exceptions = undefined; }, (w) => { w.commitments.items = null; }, (w) => { w.commitments.from = '2026-01-10T10:00:00Z'; }, (w) => { w.commitments = []; }]) { const w = world(); f(w); assert.doesNotMatch(html(w), /No commitments are late|Nothing due in the window/); }
+test('"Nothing we track is late or stuck" is said only when everything behind it is proven read', () => {
+  const roadmap = { generated_at: AT, views: {}, exceptions: [] }; const p = (w, o = {}) => section(html(w, { roadmap, functions: [], ...o }), 'problems');
+  assert.match(p(world()), /Nothing we track is late or stuck/);
+  for (const f of [(w) => { w.commitments.exceptions = undefined; }, (w) => { w.commitments.items = null; }, (w) => { w.commitments.from = '2026-01-10T10:00:00Z'; }, (w) => { w.commitments = []; }, (w) => { w.asks = null; }, (w) => { w.snapshot.repos = []; }]) { const w = world(); f(w); const h = html(w, { roadmap, functions: [] }); assert.doesNotMatch(text(h), /Nothing (else )?we track/); }
+  for (const f of [(w) => { w.commitments.exceptions = undefined; }, (w) => { w.commitments.items = null; }, (w) => { w.commitments.from = '2026-01-10T10:00:00Z'; }, (w) => { w.commitments = []; }]) { const w = world(); f(w); assert.doesNotMatch(text(html(w)), /Nothing due in the window/); }
+  for (const o of [{ roadmap: undefined }, { roadmap: null }, { roadmap: { ...roadmap, generated_at: '2026-01-10T10:00:00Z' } }]) assert.doesNotMatch(text(html(world(), o)), /Nothing (else )?we track/);
 });

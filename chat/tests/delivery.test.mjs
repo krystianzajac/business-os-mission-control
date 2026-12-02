@@ -11,7 +11,7 @@ const msg = (author, to, type, at, replyTo) => { const envelope = buildEnvelope(
 const of = (list, m) => acknowledgements(list).get(m.id).map((x) => [x.who, x.state]);
 test('each recipient on their own: waiting since the message, acknowledged by a thumb, and a reply is none', () => {
   const q = msg('human:owner', ['agent:gtm', 'agent:finance', 'human:ops'], 'STATUS', T); const l = [q, msg('agent:gtm', ['human:owner'], 'ACK', T + H, q), msg('agent:finance', ['human:owner'], 'RESULT', T + H, q)];
-  assert.deepEqual(of(l, q), [['agent:gtm', 'acknowledged'], ['agent:finance', 'waiting'], ['human:ops', 'waiting']]); const [a, b, c] = acknowledgements(l).get(q.id); assert.equal(a.replied, undefined); assert.equal(b.replied, true); assert.equal(c.since, q.created_at);
+  assert.deepEqual(of(l, q), [['agent:gtm', 'acknowledged'], ['agent:finance', 'waiting']], 'the person is not asked by a message that does not ask'); const [a, b] = acknowledgements(l).get(q.id); assert.equal(a.replied, undefined); assert.equal(b.replied, true); assert.equal(b.since, q.created_at);
 });
 test('nobody acknowledges for somebody else, themselves, or what was not sent to them', () => {
   const q = msg('human:owner', ['agent:gtm'], 'STATUS', T); const other = msg('agent:finance', ['human:owner'], 'ACK', T + H, q); const spoof = { ...msg('agent:gtm', ['human:owner'], 'ACK', T + H, q), author: 'agent:finance' }; const self = msg('human:owner', ['agent:gtm'], 'ACK', T + H, q);

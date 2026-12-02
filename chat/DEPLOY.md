@@ -1,8 +1,6 @@
 # Put Agent Chat online, for one company
 
-Agent Chat is a Pages project of its own, with its own database, host and Access applications. Mission Control only links to it: no shared gate, password, database or job. Chat refuses every other address by itself, and needs a listed person's sign-in or an agent's key on every route (`functions/_lib/front.js`). Creating things at Cloudflare and deploying are the founder's decisions. `<...>` stays out of this repository.
-
-**You need** one exact commit, independently verified (`CHAT_STRICT=1 node --test chat/tests/*.test.mjs`, 0 skipped), in a clean clone; a new folder `<kept>` outside every repository, mode 700, that is never cleaned up; and an unused hostname `<host>`.
+Agent Chat is a Pages project of its own, with its own database, host and Access applications. Mission Control only links to it: no shared gate, password, database or job. Chat refuses every other address by itself, and needs a listed person's sign-in or an agent's key on every route (`functions/_lib/front.js`). Creating things at Cloudflare and deploying are the owner's decisions. `<...>` stays out of this repository. **You need** one exact commit, independently verified (`CHAT_STRICT=1 node --test chat/tests/*.test.mjs`, 0 skipped), in a clean clone; a new folder `<kept>` outside every repository, mode 700, that is never cleaned up; and an unused hostname `<host>`.
 
 ## 1. Database, stopped from the start
     npx wrangler@4.162.0 d1 create <db>
@@ -10,7 +8,11 @@ Agent Chat is a Pages project of its own, with its own database, host and Access
     npx wrangler@4.162.0 d1 execute <db> --remote --command "INSERT INTO service_stop VALUES (datetime('now'), 'not opened yet')"
     npx wrangler@4.162.0 d1 execute <db> --remote --json --command "$(cat chat/schema-check.sql)"
 
-The last one shows `"results": []`. Anything else is another layout: there is no upgrade, make a new database. It is made from `schema.sql` only; nothing is imported or restored into it, ever. A new name every time: never a database that any earlier deployment was bound to.
+The last one shows `"results": []`. Anything else is another layout: stop. It is made from `schema.sql` only; nothing is imported or restored into it, ever. A new name every time: never a database that any earlier deployment was bound to. **A database in use, made by the previous release (or later), is upgraded in place, never made anew**: its rows stay. Through its binding, in the step 4 folder, before the upload, **while Chat is stopped** (the Stop below; reopen with step 6): the check and then the ready check (this binding, stopped) must show `"results": []` before the upgrade's first write, the check again after, then the schema check `"results": []` (it proves every trigger is back); anything else, change nothing more: a file of statements is not one transaction, so "neither as live nor as this release" after it is the expected sign of an upgrade stopped half way; keep Chat stopped and ask. Its parts (files, reactions) may come in either order.
+
+    npx wrangler@4.162.0 d1 execute CHAT_DB --remote --json --command "$(cat <clone>/chat/upgrade-check.sql)"
+    npx wrangler@4.162.0 d1 execute CHAT_DB --remote --json --command "$(cat <clone>/chat/ready-check.sql)"
+    npx wrangler@4.162.0 d1 execute CHAT_DB --remote --file <clone>/chat/upgrade.sql
 
 ## 2. Who may come in
 Write `<kept>/directory.json` (mode 600): the founder, `"status":"ACTIVE"`, the only one with `"chat_access":"all"`; any other people of the company, `ACTIVE`; each with exactly one address in `emails`, nobody else's; and the agents, `ACTIVE`. Shape: `chat/fixtures/directory.json`. Other people in it can't come in (step 3), but what is written to them waits, and they read it the day a later release lets them in.
@@ -70,7 +72,7 @@ Line 2 can succeed and delete nothing, so its answer proves nothing, and Access 
 ## 7. Stop, and roll back
 **Stop**, at once, for everyone, on every deployment: step 1's `INSERT INTO service_stop`. Check that `/api/agent/inbox` answers 503. **Roll back**: stop, then step 4's deploy line from the kept folder of the release before, steps 5 and 6. Never the dashboard's rollback. After a security fix raise `VERSION` in `front.js`, deploy, and run `UPDATE service SET value = '<VERSION>' WHERE name = 'min_version'` (one step at a time): older deployments then refuse, even on `<host>`. After that no release older than it can be deployed again: that is meant.
 
-After a loss: a new database, step 1. A restored one can't be used in this release: who was whom can't be checked from it. Lines 1 and 2 and the ready check refuse one that says it was restored.
+After a loss: a new database, step 1. A restore in place, Time Travel included, counts as a restore: stop, take `<host>` off the project, and a new database. A restored one can't be used in this release: who was whom can't be checked from it. Lines 1 and 2 and the ready check refuse one that says it was restored.
 
 **Who can let the founder back in**: the owner of the Cloudflare account, who signs in to the dashboard without Chat or its Access application: the Access policy there, and step 2 for the directory. Name that person, and check that sign-in, before step 4: they could let themselves in, or anybody, at any time. **Administration is shared**: an administrator sees every company in this deployment. A company that needs its own administrator needs its own deployment.
 

@@ -14,4 +14,10 @@ tools/collect.sh 14 > snapshot.json    # private live read through the agent's r
 node tools/status.mjs --input snapshot.json --out STATUS.md
 ```
 
+**The pages** are one list, *Waiting for you*, *Problems* and *Roadmap*, with the opened item beside it (one at a time on a phone), Settings, and Records with what is coming up, the business areas and the team. They look like Agent Chat: `../chat/lib/look.css` and `theme.js` are the one source, loaded from `chat/lib/` beside these pages, with four themes, light and dark, kept on the device. `tools/build.mjs` writes `index.html`, `records.html`, `mc.css` and `mc.js`; no page has an inline script or style, and the policy is chat's. A mark says 0, or a row says nothing, only when every source it needs was read, whole and lately; a doubt shows "?" and never hides what is known. Opened without a script, or too long after it was built, every claim gives way to "?".
+
+`PLAYWRIGHT=... AXE=... CHROME=... npm run check:page` looks at the pages in a real browser; nothing is installed, and without any one of the three it says "not run" and fails.
+
+**Waiting for you shows cards only** (`asks.json`, and open human commitments without one). GitHub adds and closes nothing there. An open issue labelled `founder-decision`, or a message that asks `human:founder` for a decision or an answer, that no card names, answered or not, is listed under Problems, for Claude. A card names everything it covers in `covers` (`repo#5`, a link to the issue or the comment, or a message id); without `covers`, the source of its commitment counts. Replies are ignored: a request leaves only when a card names it. It is a reminder, not a record: a message is seen for 14 days after its last update, and a request whose label, issue or message is taken away before there is a card is not seen at all; nor is it noticed when a message that has a card is edited later to ask something else.
+
 Pure function, no server, no database, no writes. Message bodies never appear in the output.

@@ -4,7 +4,7 @@ import { dayLabel } from './format.js';
 
 export const isGroup = (c) => c?.kind === 'group';
 export const isPerson = (id) => String(id || '').startsWith('human:');
-const list = (names) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
+export const list = (names) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
 
 /** A group has no stored name: it is the members one sees. Somebody who is out sees nobody. */
 export function roomName(c, me, name) {
@@ -51,23 +51,24 @@ export function outcome(all, people) {
   return { yes, no, out, words: yes.length + no.length ? `Read and understood: ${yes.length} of ${yes.length + no.length}` : 'Nobody to count' };
 }
 
-/** The words on the button above the box. */
-export const askWords = (to, name, c) => { if (!to.length) return 'Ask someone'; const first = `${name(to[0])}${c && !c.participants.includes(to[0]) ? ' (no longer here)' : ''}`; return to.length === 1 ? `Asking ${first}` : `Asking ${first} and ${to.length - 1} other${to.length > 2 ? 's' : ''}`; };
 
 /** Those chosen who are not here any more. The page never takes one out of a choice by itself: it says so, and nothing is sent until one chooses again. */
 export const goneFrom = (c, me, to) => to.filter((x) => x !== me && !c.participants.includes(x));
-/** Whom a message written now is for, in words. `to`: those chosen. */
-export function hint(c, me, to, name) {
+/** Whom a message written now is for, in words: first whom it asks (lead), then who reads it. `to`: those chosen. */
+export function hintParts(c, me, to, name) {
   const others = c.participants.filter((x) => x !== me); const people = others.filter(isPerson); const agents = others.filter((x) => !isPerson(x));
   const named = to.filter((x) => others.includes(x)); const gone = goneFrom(c, me, to); const ALL = 'Everyone here can read it.';
-  const left = gone.length ? ` ${list(gone.map(name))} ${gone.length > 1 ? 'are' : 'is'} no longer here. Choose again, or clear the selection.` : '';
-  if (!named.length) return gone.length ? ALL + left : people.length ? (agents.length ? `${ALL.slice(0, -1)}, agents too. No agent is asked to answer.` : ALL) : 'Nobody is asked yet: choose an agent.';
+  const left = gone.length ? `${list(gone.map(name))} ${gone.length > 1 ? 'are' : 'is'} no longer here.` : ''; const again = gone.length ? ' Choose again, or clear the selection.' : '';
+  if (!named.length) {
+    if (gone.length) return { lead: left, rest: `${again.trim()} ${ALL}` };
+    return people.length ? { lead: 'Nobody is asked.', rest: agents.length ? `${ALL.slice(0, -1)}, agents too.` : ALL } : { lead: 'Nobody is asked yet: choose an agent.', rest: '' };
+  }
   // The shorter list, always whole. "Everyone here" is the room one sees: a message for another one is refused, and this is made anew.
   const rest = others.filter((x) => !named.includes(x));
-  if (others.length > 1 && !rest.length) return `${ALL} Everyone here is asked.${left}`;
-  if (named.length > 4 && rest.length < named.length) return `${ALL} Everyone here is asked, except ${list(rest.map(name))}.${left}`;
-  return `${ALL} Only ${list(named.map(name))} ${named.length > 1 ? 'are' : 'is'} asked.${left}`;
+  const lead = others.length > 1 && !rest.length ? 'Everyone here is asked.' : named.length > 4 && rest.length < named.length ? `Everyone here is asked, except ${list(rest.map(name))}.` : `Asking ${list(named.map(name))}.`;
+  return { lead, rest: gone.length ? `${left}${again} ${ALL}` : ALL };
 }
+export const hint = (c, me, to, name) => { const p = hintParts(c, me, to, name); return `${p.lead} ${p.rest}`.trim(); };
 /** May it be sent like this? A message must be for somebody, and whoever was chosen must be here. */
 export const hasReader = (c, me, to) => !goneFrom(c, me, to).length && (to.some((x) => x !== me && c.participants.includes(x)) || (!to.length && c.participants.some((x) => x !== me && isPerson(x))));
 

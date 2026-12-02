@@ -7,6 +7,7 @@ const ROUTES = [
   ['GET', /^\/chat\/api\/agent\/conversations$/],
   ['GET', new RegExp(`^/chat/api/agent/conversations/${ID}/messages$`)],
   ['POST', new RegExp(`^/chat/api/agent/conversations/${ID}/messages$`)],
+  ['GET', new RegExp(`^/chat/api/agent/files/${ID}/[1-4]$`)],
 ];
 
 /** The path with every escape decoded (repeatedly), backslashes and repeated slashes folded, dots resolved. */

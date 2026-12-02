@@ -5,21 +5,8 @@ import { render, analyse, envelopeOf, snapshotDoubt } from '../tools/status.mjs'
 const fx = (f) => JSON.parse(readFileSync(new URL(`../fixtures/${f}`, import.meta.url), 'utf8'));
 const NOW = '2026-01-10T12:00:00Z';
 
-test('empty queue on a fresh source shows the promise line', () => {
-  assert.match(render(fx('empty.json'), { now: NOW }), /\*\*No decision is raised in GitHub right now\.\*\*/);
-});
-test('the status page never claims an empty queue from a source it cannot prove was read', () => {
-  const ok = fx('empty.json');
-  for (const repos of [undefined, null, [], {}, [null], [{ name: 'a' }], [{ ...ok.repos[0], issues: null }], [{ ...ok.repos[0], comments: undefined }], [{ ...ok.repos[0], read_error: 'x' }], [{ ...ok.repos[0], name: '' }], [{ ...ok.repos[0], issues: [{ title: 'x' }] }]]) {
-    const s = render({ ...ok, repos }, { now: NOW }); assert.doesNotMatch(s, /No decision is raised|Nothing requires/, JSON.stringify(repos)); assert.match(s, /Unknown/);
-  }
-});
-test('the promise line is never shown when the source is stale or unreadable', () => {
-  const stale = render({ ...fx('empty.json'), observed_at: '2026-01-10T09:00:00Z' }, { now: NOW });
-  assert.doesNotMatch(stale, /No decision is raised/); assert.match(stale, /Source stale or unreadable/);
-  const broken = render({ observed_at: null, repos: [], read_error: 'x' }, { now: NOW });
-  assert.doesNotMatch(broken, /No decision is raised/);
-});
+test('the status page says nothing of decisions: they are cards, and Problems has what has none', () => { const ok = fx('empty.json'); for (const x of [ok, fx('snapshot.json'), { ...ok, repos: [] }, { ...ok, observed_at: '2026-01-10T09:00:00Z' }, { observed_at: null, repos: [], read_error: 'x' }]) assert.doesNotMatch(render(x, { now: NOW }), /decision|waiting for you|Your attention|raised in GitHub/i); });
+test('the status page says when its source was not fully read, is stale or unreadable', () => { const ok = fx('empty.json'); assert.doesNotMatch(render(ok, { now: NOW }), /Not fully read|Source stale/); for (const repos of [undefined, null, [], {}, [null], [{ name: 'a' }], [{ ...ok.repos[0], issues: null }], [{ ...ok.repos[0], comments: undefined }], [{ ...ok.repos[0], read_error: 'x' }], [{ ...ok.repos[0], name: '' }], [{ ...ok.repos[0], issues: [{ title: 'x' }] }]]) assert.match(render({ ...ok, repos }, { now: NOW }), /Not fully read/, JSON.stringify(repos)); for (const x of [{ ...ok, observed_at: '2026-01-10T09:00:00Z' }, { observed_at: null, repos: [], read_error: 'x' }]) assert.match(render(x, { now: NOW }), /Source stale or unreadable/); });
 test('decision queue: labelled issues plus unanswered founder-addressed envelopes, oldest first', () => {
   const a = analyse(fx('snapshot.json'), NOW);
   assert.deepEqual(a.decisions.map((d) => [d.source, d.title]), [['label', 'Decide product name'], ['envelope', 'Approve launch']]);
@@ -59,7 +46,7 @@ test('without a directory the roster is omitted, not invented', () => {
 
 test('the status page says what it could not read even when it lists something, and links only https', () => {
   const s = fx('snapshot.json'); const ok = render(s, { now: NOW }); assert.doesNotMatch(ok, /Not fully read/);
-  const part = render({ ...s, repos: [...s.repos, { name: 'b' }] }, { now: NOW }); assert.match(part, /Not fully read/); assert.match(part, /at least \d+ decision/); assert.doesNotMatch(part, /\*\*2 decisions waiting/); assert.match(part, /counts below may be too low/);
+  const part = render({ ...s, repos: [...s.repos, { name: 'b' }] }, { now: NOW }); assert.match(part, /Not fully read/); assert.match(part, /counts below may be too low/);
   const evil = structuredClone(s); for (const r of evil.repos) { for (const i of r.issues) i.html_url = 'javascript:alert(1)'; for (const c of r.comments) c.html_url = 'javascript:alert(1)'; }
   assert.doesNotMatch(render(evil, { now: NOW }), /javascript:/);
 });

@@ -3,7 +3,7 @@
  * nothing but `env`. Three outcomes: Recorded (201 with ok true), Refused (our API's own 4xx JSON), else Not confirmed.
  */
 export function answerClient(env) {
-  var doc = env.document, WAIT = 15000, GAP = 600, armed = null, armedAt = 0;
+  var doc = env.document, WAIT = 15000, GAP = 600, armed = null, armedAt = 0, proved = false;
   var state = doc.getElementById('sendstate');
   // Resolves to {status, body, redirected} or null when the outcome is unknown: error, redirect, timeout, unreadable body.
   function call(url, o) {
@@ -18,26 +18,21 @@ export function answerClient(env) {
   }
   function object(x) { return x !== null && typeof x === 'object' && !Array.isArray(x); }
   function outcome(x) {
+    if (x && x.status === 503 && object(x.body) && x.body.configured === false) return 'nostore'; // said before any write is tried
+    if (x && x.status === 409 && object(x.body) && x.body.error === 'reload') return 'reload'; // a page out of date: nothing was stored
     if (x && x.status === 401) return 'signedout'; // the gate answered, so it never reached the store
     if (!x || !object(x.body)) return 'unsure';
     if (x.status === 201 && x.body.ok === true) return 'recorded';
-    if ((x.status === 400 || x.status === 403) && ['origin', 'body', 'id', 'answer', 'note', 'request_id', 'occurrence_id'].indexOf(x.body.error) >= 0) return 'refused';
+    if ((x.status === 400 || x.status === 403) && ['origin', 'body', 'id', 'answer', 'note', 'request_id', 'occurrence_id', 'tapped_at'].indexOf(x.body.error) >= 0) return 'refused';
     return 'unsure';
   }
   function requestId() { var a = env.crypto.getRandomValues(new Uint8Array(16)), s = ''; for (var i = 0; i < a.length; i++) s += (a[i] + 256).toString(16).slice(1); return s; }
-  // Every tap is a new answer with a new id. Only a resend of the same answer, straight after one whose outcome is not known,
-  // keeps its id: it is remembered from the moment of sending and forgotten as soon as the answer is recorded or refused.
+  // Every tap is its own answer: a new request id and the time of the tap. Copies of one request (a late or doubled delivery) carry both,
+  // so the server stores it once. A tap again, of any answer, is a new answer, and the latest tap wins. The last tap is kept for a reload.
   function storeKey(card) { return card.dataset.occ ? 'mc-answer:' + card.dataset.occ : null; }
-  function idFor(key, ans, note) {
-    var said = JSON.stringify([ans, note]), last = null;
-    if (key) try { last = JSON.parse(env.storage.getItem(key)); } catch (err) { last = null; }
-    if (!(object(last) && last.said === said && /^[0-9a-f]{32}$/.test(last.id))) last = { said: said, id: requestId() };
-    if (key) try { env.storage.setItem(key, JSON.stringify(last)); } catch (err) { /* then a resend is a new answer */ }
-    return last.id;
-  }
-  function settled(key) {
-    if (key) try { env.storage.removeItem(key); } catch (err) { /* it was never kept */ }
-  }
+  function mine(card) { var key = storeKey(card), v = null; if (key) try { v = JSON.parse(env.storage.getItem(key)); } catch (err) { v = null; } return object(v) && typeof v.answer === 'string' && /^[0-9a-f]{32}$/.test(v.id) && typeof v.tapped === 'string' ? v : null; }
+  function remember(card, v) { var key = storeKey(card); if (key) try { if (v) env.storage.setItem(key, JSON.stringify(v)); else env.storage.removeItem(key); } catch (err) { /* then only this page knows */ } }
+  function tapFor(ans) { return { answer: ans, id: requestId(), tapped: new Date(env.now()).toISOString() }; }
   // A note is always a record of its own, and an answer carries none. Nothing of it is kept on the device. It gets its id when it is
   // sent, and keeps it only while that send is unresolved on this page, so that sending it again stores it once.
   var MOST = 2000;
@@ -56,7 +51,7 @@ export function answerClient(env) {
       var o = outcome(x), certain = o === 'refused' || (x && x.status === 503 && object(x.body) && x.body.configured === false); card.noting = false;
       if (o === 'unsure' && !certain) card.note.doubt = true; // from here on only a confirmed send settles it
       var doubt = card.note.doubt; if (o === 'recorded' || (certain && !doubt)) card.note = null;
-      if (o === 'recorded') { if (box.value === v) { box.value = ''; say(card, 'Note sent', 'small'); } else unsent(card); }
+      if (o === 'recorded') { if (box.value === v) { box.value = ''; say(card, 'Note saved', 'small'); } else unsent(card); }
       else if (doubt) say(card, o === 'signedout' ? 'Not sure it was saved. You have been signed out. Reload to sign in; the text is in the box until then.' : UNSURE);
       else if (o === 'refused' && x.body.error === 'answer') say(card, 'Not sent: this server does not take notes yet. The text stays in the box.');
       else if (o === 'signedout') say(card, 'Not sent. You have been signed out. Reload to sign in; the text is in the box until then.');
@@ -73,15 +68,56 @@ export function answerClient(env) {
     b.addEventListener('click', function () { new Promise(function (ok) { ok(env.navigator.clipboard.writeText(t)); }).then(function () { b.textContent = 'Copied'; }, function () { b.textContent = 'Select the text to copy it'; }); });
     st.appendChild(b);
   }
+  function buttons(card) { return Array.prototype.slice.call(card.querySelectorAll('.opts button')); }
+  function focus(x) { var at = doc.activeElement; if (x && x.focus && (!at || at === doc.body || at.hidden || (at.closest && at.closest('[hidden]')))) x.focus(); }
+  // Of the answers, "Change my answer" and the question, one is there at a time, or none.
+  function show(card, what) { ['.opts', '.change', '.askonce'].forEach(function (k) { var x = part(card, k); if (x) x.hidden = k !== what; }); }
+  // Before the record has it, this page's own stored tap stands in its place here, so a stray tap can't replace it unasked.
+  function current(card) { return (card.tap && card.tap.sent && card.tap.answer) || card.dataset.saved || ''; }
+  function mark(card) { var cur = card.dataset.saved; if (cur) buttons(card).forEach(function (x) { x.setAttribute('aria-pressed', String(x.dataset.answer === cur)); }); } // the record's answer is named, never shut: any answer can be tapped at any time
+  // A saved answer is replaced only after this question. Where its parts are missing, not at all.
+  function ask(card, b) {
+    if (!part(card, '.askonce')) return;
+    var was = current(card) || card.dataset.known;
+    card.asked = b; card.askedAt = env.now(); part(card, '.askq').textContent = 'Replace ' + was + ' with ' + b.dataset.answer + '?';
+    part(card, '.replace').textContent = 'Replace with ' + b.dataset.answer; part(card, '.keep').textContent = 'Keep ' + was;
+    show(card, '.askonce'); focus(part(card, '.keep'));
+  }
+  // This page's own last tap has a line of its own, beside the record's line (.st), which only the build writes. It never says Saved.
+  function tell(card, t, c) { var st = part(card, '.tap'); st.className = 'st tap' + (c ? ' ' + c : ''); st.textContent = t; return st; }
+  var SENT = '.';
+  function send(card, b) {
+    var ans = b.dataset.answer, tap = tapFor(ans), said = '#' + card.dataset.n + ' (' + card.dataset.id + '): ' + ans;
+    card.tap = tap; remember(card, tap); tell(card, 'Sending ' + ans + '...'); show(card, current(card) ? '.change' : '.opts');
+    call('/api/answers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: card.dataset.id, answer: ans, note: '', request_id: tap.id, tapped_at: tap.tapped, occurrence_id: card.dataset.occurrence || undefined }) }).then(function (x) {
+      var o = outcome(x), last = card.tap === tap; // a reply to an earlier tap changes nothing a later tap says
+      if (o === 'recorded') { proved = true; state.hidden = true; state.textContent = ''; tap.sent = true; if (last) { remember(card, tap); card.dataset.sent = ans; tell(card, 'Sent: ' + ans + SENT); mark(card); show(card, '.change'); focus(part(card, '.change')); } return; }
+      if (o !== 'unsure' && last) { card.tap = null; remember(card, null); } // known not stored (signed out too: the gate answered), so nothing of it is said after a reload
+      if (!last) return;
+      var st = o === 'unsure' ? tell(card, ans + ' may not have been saved. Tap again.', 'problem')
+        : tell(card, o === 'signedout' ? 'You were signed out. ' + ans + ' was not saved. Reload to sign in.' : o === 'reload' ? 'This page is out of date. Reload it, then answer again.' : o === 'nostore' ? 'Answers cannot be saved here now. ' + ans + ' was not saved. Tell Claude instead.' : ans + ' was not saved. Tap again.', 'failed');
+      mark(card); show(card, '.opts'); focus(b); offerCopy(st, said); // the answers again, to tap again
+    });
+  }
   call('/api/answers?ready=1', { headers: { Accept: 'application/json' } }).then(function (x) {
     var ok = !!x && x.status === 200 && object(x.body) && (x.body.ready === true || Array.isArray(x.body.answers)); // the old API lists instead
-    state.textContent = ok ? 'The store for answers can be read. Each card says whether its answer was recorded. ' + (x.body.ready === true ? '' : 'Notes are not available here yet. ') + 'With one shared password, a tap does not prove who tapped.' : 'Answers cannot be recorded here now. Tell Claude Code instead.';
-    state.hidden = false;
+    if (proved) return; // a save says more than a read
+    state.textContent = !x || x.status !== 503 || !object(x.body) || x.body.configured !== false ? (ok ? (x.body.ready === true ? '' : 'Notes are not available here yet.') : 'We could not check if answers can be saved here.') : 'Answers cannot be saved here now. Tell Claude instead.';
+    state.hidden = !state.textContent;
     state.className = ok ? 'small' : 'warnt';
   });
-  doc.addEventListener('keydown', function (e) { if (e.repeat && e.target.closest('.opts button')) e.preventDefault(); });
+  doc.addEventListener('keydown', function (e) { if (e.repeat && (e.target.closest('.opts button') || e.target.closest('.change') || e.target.closest('.replace') || e.target.closest('.keep'))) e.preventDefault(); });
   doc.addEventListener('click', function (e) {
     var s = e.target.closest('.sendnote'); if (s) { disarm(); if (!s.disabled) sendNote(s.closest('.ask')); return; }
+    var c = e.target.closest('.change'), r = e.target.closest('.replace'), k = e.target.closest('.keep');
+    if (c || r || k) {
+      disarm(); var of = (c || r || k).closest('.ask');
+      if (part(of, c ? '.change' : '.askonce').hidden) return;
+      if (c) { mark(of); show(of, '.opts'); focus(buttons(of).filter(function (x) { return !x.disabled; })[0]); }
+      else if (k) { of.asked = null; show(of, current(of) ? '.change' : '.opts'); focus(current(of) ? part(of, '.change') : buttons(of).filter(function (x) { return !x.disabled; })[0]); }
+      else if (of.asked && env.now() - of.askedAt >= GAP) { var yes = of.asked; of.asked = null; send(of, yes); } // a double tap is one tap
+      return;
+    }
     var b = e.target.closest('.opts button');
     if (!b) { disarm(); return; }
     if (b.disabled) return;
@@ -90,19 +126,17 @@ export function answerClient(env) {
       if (env.now() - armedAt < GAP) return; // a double tap is one tap
     }
     disarm();
-    var card = b.closest('.ask'), st = card.querySelector('.st'), all = Array.prototype.slice.call(card.querySelectorAll('.opts button'));
-    var ans = b.dataset.answer, said = '#' + card.dataset.n + ' (' + card.dataset.id + '): ' + ans;
-    if (card.busy) return;
-    card.busy = true; card.classList.remove('done'); all.forEach(function (x) { x.disabled = true; }); st.className = 'st'; st.textContent = 'Sending...';
-    call('/api/answers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: card.dataset.id, answer: ans, note: '', request_id: idFor(storeKey(card), ans, ''), occurrence_id: card.dataset.occurrence || undefined }) }).then(function (x) {
-      var o = outcome(x); card.busy = false; all.forEach(function (x) { x.disabled = o === 'unsure' || (o === 'recorded' && x === b); }); // after Not confirmed none: this tap may still arrive, later than the next
-      if (o === 'recorded' || o === 'refused') settled(storeKey(card)); // signed out keeps the id: an earlier send of it may have arrived
-      if (o === 'recorded') { card.classList.add('done'); st.textContent = 'Recorded: ' + ans + '. Who tapped is not verified.'; return; }
-      st.className = 'st problem';
-      if (o === 'refused') { st.textContent = 'Refused: not recorded. Your answer: ' + said + ' '; }
-      else if (o === 'signedout') { st.textContent = 'You have been signed out. This tap was not recorded. Reload to sign in. Your answer: ' + said + ' '; }
-      else st.textContent = 'Not confirmed. It may have been recorded, so do not send it again. To answer differently, reload first. Check with Claude Code: ' + said + ' ';
-      offerCopy(st, said);
-    });
+    var card = b.closest('.ask'), opts = part(card, '.opts');
+    if (opts && opts.hidden) return;
+    var cur = current(card) || card.dataset.known; if (cur && cur !== b.dataset.answer) ask(card, b); else send(card, b); // the one shown now goes again at once
   });
+  // After a reload: this session's own tap, when the record does not have it yet (the record's latest tap is older), is said again.
+  Array.prototype.forEach.call(doc.querySelectorAll('.ask'), function (card) {
+    var t = mine(card), then = Date.parse(card.dataset.at); if (!t) return;
+    if (Date.parse(t.tapped) <= then) { remember(card, null); return; } // the record has it, or a later tap
+    card.tap = t; tell(card, t.sent ? 'Sent: ' + t.answer + SENT : t.answer + ' may not have been saved. Tap again.', t.sent ? '' : 'problem'); if (t.sent) { card.dataset.sent = t.answer; show(card, '.change'); }
+  });
+  // The page ships unable to answer. Only here, when everything above is in place, can it be used.
+  Array.prototype.forEach.call(doc.querySelectorAll('.ask'), function (card) { buttons(card).forEach(function (x) { x.disabled = false; }); ['.change', '.keep', '.replace'].forEach(function (k) { var x = part(card, k); if (x) x.disabled = false; }); mark(card); });
+  Array.prototype.forEach.call(doc.querySelectorAll('.unready'), function (x) { x.hidden = true; });
 }

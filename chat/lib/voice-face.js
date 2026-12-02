@@ -1,7 +1,7 @@
 // The face of speaking (lib/voice.js): what stands where the box stands. Off (no name from the service): the box as ever, and nothing of this.
 import { createVoice, formatOf, said, clock, MOST_MS } from './voice.js';
 
-const MIC = '<path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3M5 11a7 7 0 0 0 14 0M12 18v3"/>'; const KEYS = '<path d="M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M8 14h8"/>'; const X = '<path d="M6 6l12 12M18 6L6 18"/>';
+const MIC = '<path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3M5 11a7 7 0 0 0 14 0M12 18v3"/>'; const KEYS = '<path d="M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M8 14h8"/>'; const X = '<path d="M6 6l12 12M18 6L6 18"/>'; const CLIP = '<path d="M20 11.5l-8.2 8.2a5 5 0 0 1-7-7l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8"/>';
 /** p: { $, h, name, viewer, words(blob), canSend(), ready(), send(text, dictated) } */
 export function voiceFace({ $, h, name, viewer, words, canSend, ready, send }) {
   const can = () => !!name && !!formatOf(window.MediaRecorder) && !!navigator.mediaDevices?.getUserMedia;
@@ -55,29 +55,18 @@ export function voiceFace({ $, h, name, viewer, words, canSend, ready, send }) {
       case 'unusable': case 'missing': return [words2(s), row(button('Again', speak, 'say-btn main'), button('Type instead', type))];
       case 'nowords': return [words2(s), button('Try again', () => voice.make(), 'say-btn main'), row(button('Delete', ask))];
       case 'ended': case 'longest': return [words2(s), row(button('Make the words', () => voice.make(), 'say-btn main'), button('Again', speak), button('Delete', ask))];
-      default: return [...(viewer().get('voiceTold', false) === true ? [] : [h('p', { class: 'say-words say-first', text: `Stop sends your recording to ${name} to make the words. Send shares the words you checked.` })]), row(round('Type instead', KEYS, type), h('button', { type: 'button', class: 'say-mic', 'aria-label': 'Speak, record a message', onclick: speak }, svg(MIC), 'Speak')), via()];
+      default: return [...(viewer().get('voiceTold', false) === true ? [] : [h('p', { class: 'say-words say-first', text: `Stop sends your recording to ${name} to make the words. Send shares the words you checked.` })]), row(round('Type instead', KEYS, type), h('button', { type: 'button', class: 'say-mic', 'aria-label': 'Speak, record a message', onclick: speak }, svg(MIC), 'Speak'), ...($('attach')?.hidden ? [] : [round('Add a photo or file', CLIP, () => $('file-pick').click())])), via()];
     }
   }
   const via = () => h('p', { class: 'say-via', text: `Made into text by ${name}. One language at a time.` }); // the rest is in Settings
-  /** In a group, while speaking and checking: whom it asks in one line, so that the words have room. The full rows come back after. Anyone
-   *  chosen who is gone needs the full sentence: then there is no short line. While the microphone is open it opens nothing. */
-  function askLine(want, live) {
-    const full = $('to-ask'); const hint = $('to-hint').textContent.trim(); let b = $('say-ask');
-    const show = want && !!full && !full.hidden && !!hint && !/no longer here/.test(hint); $('composer').classList.toggle('compact', show);
-    if (!show) { if (b) b.hidden = true; return; }
-    if (!b) { b = h('button', { type: 'button', id: 'say-ask', class: 'say-ask', onclick: () => { if (b.getAttribute('aria-disabled') === 'true') return; $('profile').addEventListener('close', () => { if (!b.hidden) b.focus(); }, { once: true }); full.click(); } }); $('say').before(b); }
-    const who = full.querySelector('.ask-words')?.textContent.trim() || full.textContent.trim(); const first = hint.split(/(?<=\.)\s/)[0];
-    b.hidden = false; b.textContent = `${who} · ${first}`; b.setAttribute('aria-label', `${who}. ${hint}`); if (live) b.setAttribute('aria-disabled', 'true'); else b.removeAttribute('aria-disabled');
-  }
   function sendable() { const b = $('say-send'); if (b) b.disabled = !$('say-text').value.trim() || !canSend(); }
   /** The box, Speak, or a state of speaking. Drawn again only when it changes, so that nobody's words or focus are lost. */
   function draw(moved = false) {
     const on = can(); const s = voice.state; const box = $('compose-row'); const idle = s.name === 'idle' || s.name === 'limit' || s.name === 'nomic';
     const face = !on || (idle && (typing || by() === 'keyboard' || $('text').value)) ? 'box' : `${s.name}${deleting ? ' ?' : ''}`;
     const live = ['asking', 'recording', 'making'].includes(s.name); $('composer').classList.toggle('speaking', live); // nothing opens over an open microphone
-    askLine(on && (live || s.name === 'check') && !deleting, live);
     box.hidden = face !== 'box'; $('say').hidden = face === 'box';
-    const instead = $('speak-instead'); const empty = !$('text').value.trim(); instead.hidden = !(on && face === 'box' && empty); $('send').hidden = !instead.hidden;
+    const instead = $('speak-instead'); const empty = !$('text').value.trim() && $('files-row').hidden; /* a photo waiting is something to send */ instead.hidden = !(on && face === 'box' && empty); $('send').hidden = !instead.hidden;
     $('say-note').hidden = !(note && face === 'box'); if (note) $('say-note').replaceChildren(words2(note));
     if (face !== shown || moved) { const was = shown; shown = face; const had = $('composer').contains(document.activeElement) || document.activeElement === document.body; $('say').replaceChildren(...(face === 'box' ? [] : body(s)));
       if (had && was && (moved || was.endsWith('?') || face.endsWith('?'))) (face === 'box' ? $('text') : $('say').querySelector(face === 'recording' ? '.say-stop' : face === 'check' ? '#say-text' : '.main, .say-mic, button'))?.focus({ preventScroll: true }); }

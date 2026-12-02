@@ -105,22 +105,4 @@ test('an answered card stays open, with its answer, when the item is missed, ove
   for (const x of [{ exceptions: [miss('X@2026-01-12')] }, { exceptions: [miss('W@2026-01-08')] }, { items: [item('W@2026-01-12'), item('X@2026-01-12', { state: 'missed' }), item('W@2026-01-08', { state: 'missed' })] }, { schedule: new Map([['W', { kind: 'fixed_date' }]]) }, { exceptions: [miss('W@2026-01-12', { level: 'info', kind: 'not_automated' })] }]) assert.ok(r(x).answered);
   assert.ok(r({ items: [] }, { due_at: '2026-01-10' }).answered, 'due today is not overdue');
 });
-
-test('a GitHub decision is covered only by an open card that names its exact comment or message id, never by its issue', () => {
-  const C = 'https://github.com/o/r/issues/5#issuecomment-77';
-  const d = (o) => ({ title: 'D', source: 'envelope', message_id: 'CC-ABC-001', url: C, since: NOW, ...o });
-  const one = (dec, card, m = {}) => q({ schedule: ONE_OFF, attention: [].concat(dec), asks: [ask('W', '2026-01-12', card)], ...m });
-  assert.deepEqual(one(d(), { ref: 'CC-ABC-001' }), ['Ask W']); assert.deepEqual(one(d(), { ref: C }), ['Ask W']);
-  for (const ref of ['r#5', 'o/r#5', 'https://github.com/o/r/issues/5', 'CC-ABC-00', 'CC-ABC-0011', 'cc-abc-001', ' CC-ABC-001', `${C}8`, C.slice(0, -1), '', null, undefined, 5, ['CC-ABC-001']]) assert.deepEqual(one(d(), { ref }), ['Ask W', 'D'], String(ref));
-  for (const ref of ['r#5', 'o/r#5', 'https://github.com/o/r/issues/5']) assert.deepEqual(one(d({ source: 'label', message_id: undefined, url: 'https://github.com/o/r/issues/5' }), { ref }), ['Ask W', 'D'], `label ${ref}`);
-  assert.deepEqual(one(d({ message_id: undefined, url: undefined }), { ref: undefined }), ['Ask W', 'D']); assert.deepEqual(one(d({ message_id: '', url: '' }), { ref: '' }), ['Ask W', 'D']);
-  assert.deepEqual(one([d(), d({ title: 'Other', url: C.replace('77', '78') })], { ref: 'CC-ABC-001' }), ['Ask W', 'D', 'Other'], 'one id used twice names neither');
-  assert.deepEqual(one([d(), d({ title: 'Other', message_id: 'CC-ABC-002', url: C.replace('77', '78') })], { ref: 'CC-ABC-001' }), ['Ask W', 'Other']);
-  assert.deepEqual(one(d(), { ref: 'CC-ABC-001', answered: done }), ['D'], 'an answered card hides nothing');
-  assert.deepEqual(q({ items: [item('W@2026-01-12', { acting_owner: 'agent:eng' })] }), []);
-});
-
-test('a raised decision says since when in plain words, and an unreadable time is not guessed', () => {
-  const why = (since) => run({ attention: [{ title: 'D', source: 'label', url: 'https://github.com/o/r/issues/5', since }] })[0].why;
-  assert.equal(why('2026-01-08T12:00:00Z'), 'On GitHub since Thu 8 Jan'); assert.equal(why('2026-01-10T01:00:00Z'), 'On GitHub since today'); for (const s of [undefined, null, '5', 'x']) assert.equal(why(s), 'On GitHub since an unknown date');
-});
+test('an agent item is nothing for a person', () => assert.deepEqual(q({ items: [item('W@2026-01-12', { acting_owner: 'agent:eng' })] }), []));

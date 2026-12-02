@@ -28,14 +28,11 @@ function measures(snapshot, now, a, lazy) {
   const ideas = known ? comments.filter((c) => c.repo === src.repo && c.issue_number === src.issue)
     .reduce((n, c) => n + ((c.body || '').match(/^###\s+Idea\s+`IDEA-/gm) || []).length, 0) : null;
   const reviewsPassed = comments.filter((c) => Date.parse(c.created_at) >= since && /^###\s+IA-[A-Z0-9-]+[^\n]*\b(PASS|RESOLVED)\b/m.test(c.body || '')).length;
-  const oldestDecision = a.decisions.length ? (Date.parse(now) - Date.parse(a.decisions[0].since)) / 3600000 : 0;
   return {
-    decisions_waiting: a.decisions.length,
-    decision_oldest_hours: Math.round(oldestDecision * 10) / 10,
     issues_open: open.filter((i) => !i.pull_request).length,
     issues_closed_7d: all('closed').filter((i) => !i.pull_request && Date.parse(i.closed_at) >= since).length,
     arch_wip: a.arch,
-    requests_overdue: a.openRequests.filter((r) => r.overdue).length,
+    requests_overdue: a.openRequests.filter((r) => r.overdue && (r.env.to || []).some((t) => t !== 'human:founder')).length, // the founder's are cards
     prs_open: openPrs.length,
     prs_merged_7d: all('merged').filter((m) => Date.parse(m.merged_at) >= since).length,
     pr_median_age_days: openPrs.length ? Math.round(median(openPrs.map((p) => (Date.parse(now) - Date.parse(p.created_at)) / DAY)) * 10) / 10 : null,
@@ -72,7 +69,7 @@ export function buildModel(raw, defs, directory, now, maxSourceAgeMinutes = 30) 
   const read = fresh && !unreadSource(raw).length;
   const lazy = read ? lazyDefects(snapshot, now, directory) : null;
   const m = read ? measures(snapshot, now, a, lazy) : {};
-  if (garbled) for (const k of ['decisions_waiting', 'decision_oldest_hours', 'requests_overdue']) m[k] = null;
+  if (garbled) m.requests_overdue = null;
   const functions = defs.functions.map((f) => {
     const kpis = f.kpis.map((k) => {
       const value = k.source === 'github' ? (read ? (m[k.id] ?? null) : null) : null;
@@ -89,7 +86,7 @@ export function buildModel(raw, defs, directory, now, maxSourceAgeMinutes = 30) 
   const agents = roster.map((r) => {
     const p = byId.get(r.id) || {};
     const ids = new Set((p.transports || []).map((t) => t.user_id));
-    // Founder decisions are the founder's attention items, not the raising agent's tasks.
+    // A request for a decision waits for a card, and is not the raising agent's task.
     const owned = r.attributable ? open.filter((i) => !(i.labels || []).includes('founder-decision') && ((i.author && ids.has(i.author.id)) || (i.assignees || []).some((x) => ids.has(x)))) : [];
     const requests = a.openRequests.filter((q) => (q.env.to || []).includes(r.id));
     const tasks = [
@@ -101,9 +98,19 @@ export function buildModel(raw, defs, directory, now, maxSourceAgeMinutes = 30) 
     return { ...r, role: p.role || '', tasks, accepted, lazy: lazy && lazy.filter((x) => x === r.id).length, wip: !read || garbled ? null : owned.filter((i) => i.pull_request).length + requests.length, wip_cap: Number.isInteger(p.wip_cap) ? p.wip_cap : null };
   });
 
+  // Every late request between agents, also to somebody outside the roster. What it is about: its label, or its thread's title; a body never leaves here.
+  const numberOf = (q) => (String(q.url || '').match(/\/(?:issues|pull)\/(\d+)/) || [])[1];
+  const thread = (q) => { const r = (snapshot.repos || []).find((x) => x.name === q.repo) || {}; const t = [...(r.issues || []), ...(r.closed || []), ...(r.merged || [])].find((x) => x && String(x.number) === numberOf(q) && typeof x.title === 'string' && x.title.trim()); return t && t.title; };
+  const KIND = new Map([['QUESTION', 'A question'], ['WORK_REQUEST', 'A request for work']]);
+  const subject = (q) => (q.env && typeof q.env.label === 'string' && q.env.label.trim() ? q.env.label : thread(q)) || `${KIND.get(q.env && q.env.type) ?? 'A message'}, in ${q.repo}${numberOf(q) ? ` ${numberOf(q)}` : ''}`;
+  const requests = a.openRequests.filter((q) => q.overdue && (q.env.to || []).some((t) => t !== 'human:founder')).map((q) => ({ subject: subject(q), label: typeof q.env.label === 'string' && q.env.label.trim() ? q.env.label : null, kind: KIND.get(q.env.type) ?? 'A message', place: thread(q) || `${q.repo}${numberOf(q) ? ` ${numberOf(q)}` : ''}`, from: q.env.from, to: q.env.to, due: q.env.due, asked: q.created_at, url: q.url, message_id: q.env.message_id }));
   return {
+    requests,
+    // who may act now: ACTIVE, and the id stands once
+    active: new Set(((directory && Array.isArray(directory.principals) && directory.principals) || []).filter((p, _n, all) => p && p.status === 'ACTIVE' && all.filter((q) => q && q.id === p.id).length === 1).map((p) => p.id)),
     business: defs.business, now, observed_at: snapshot && snapshot.observed_at, fresh, max_source_age_minutes: maxSourceAgeMinutes,
-    attention: fresh ? a.decisions : null, functions, agents, names: displayNames(directory), sources: { snapshot: doubt },
+    // a code is no title: what it is about, as for the other requests
+    attention: fresh ? a.decisions.map((d) => (d.source === 'envelope' && d.title === d.message_id ? { ...d, title: subject({ ...d, env: {} }) } : d)) : null, functions, agents, names: displayNames(directory), sources: { snapshot: doubt },
     totals: { kpis: functions.reduce((n, f) => n + f.kpis.length, 0), connected: functions.reduce((n, f) => n + f.connected, 0) },
   };
 }

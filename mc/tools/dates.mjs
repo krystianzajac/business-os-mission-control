@@ -25,7 +25,6 @@ export function shortDay(s, now) {
 }
 /** The same, as markup that keeps the exact day. */
 export const dayTag = (s, now) => { const t = parseDue(s); return Number.isFinite(t) ? `<time datetime="${londonDay(t)}">${shortDay(s, now)}</time>` : 'Due date not recorded'; };
-export const dueDay = (s) => { const t = parseDue(s); return Number.isFinite(t) ? londonDay(t) : 'Due date not recorded'; };
 
 /** When something is due, in words. Orange only when overdue or within 24 hours. */
 export function dueLine(dueAt, now, answered) {

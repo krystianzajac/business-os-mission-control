@@ -2,6 +2,7 @@
 <html lang="en-GB">
 <head>
 <meta charset="utf-8">
+<link rel="icon" href="data:,">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
 <meta name="referrer" content="no-referrer">
@@ -63,14 +64,18 @@
         <div class="reply-text"><strong id="reply-name"></strong><span id="reply-preview"></span></div>
         <button id="reply-cancel" class="round-btn small" type="button" aria-label="Cancel reply"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
       </div>
-      <button id="to-ask" class="to-ask secondary" type="button" aria-haspopup="dialog" hidden></button>
-      <p id="to-hint" class="to-hint" aria-live="polite" tabindex="0" hidden></p>
+      <div id="who-line" class="who-line" hidden><span id="who-face" class="who-face"></span><button id="to-ask" class="link to-ask" type="button" aria-haspopup="dialog"></button><p id="to-hint" class="to-hint" aria-live="polite" tabindex="0"></p></div>
       <p id="say-status" class="sr-only" role="status"></p>
       <div id="say" class="say" hidden></div>
       <div id="say-note" hidden></div>
+      <ul id="emoji-suggest" class="emoji-suggest" role="listbox" aria-label="Emoji" hidden></ul>
+      <ul id="files-row" class="files-row" aria-label="Waiting to be sent" hidden></ul>
+      <p id="files-note" class="files-note" role="status" hidden></p>
+      <input id="file-pick" type="file" accept="image/*,application/pdf" multiple hidden>
       <div id="compose-row" class="compose-row">
+        <button id="attach" class="send attach" type="button" aria-label="Add a photo or file" title="Add a photo or file"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5l-8.2 8.2a5 5 0 0 1-7-7l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8"/></svg></button>
         <label for="text" class="sr-only">Message</label>
-        <textarea id="text" rows="1" maxlength="8000" placeholder="Message" autocomplete="off"></textarea>
+        <textarea id="text" rows="1" maxlength="8000" placeholder="Message" autocomplete="off" aria-autocomplete="list" aria-controls="emoji-suggest"></textarea>
         <button id="speak-instead" class="send" type="button" aria-label="Speak instead" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
         <button id="send" class="send" type="submit" aria-label="Send" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12 20 4l-6 16-2.5-6.5z"/></svg></button>
       </div>

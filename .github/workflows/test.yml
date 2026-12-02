@@ -1,0 +1,49 @@
+# Mission Control's tests and Agent Chat's strict tests, on every pull request and on main. Read-only: permissions contents: read,
+# pull_request (never pull_request_target), no credentials kept by checkout. Chat's strict run needs Connect's schema: it checks out
+# business-os-connect, which is public, at a fixed commit (raise CONNECT_REF on purpose). No token, no secret.
+name: test
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+env:
+  CONNECT_REF: ae3ab4f13f534f22f3252ed21dead5dce779f7bb # business-os-connect main, 2 Dec 2026
+jobs:
+  mc:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26.13.1
+      - name: Mission Control tests
+        working-directory: mc
+        run: npm test
+  chat:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: krystianzajac/business-os-connect
+          ref: ${{ env.CONNECT_REF }}
+          path: connect
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26.13.1
+      - name: Connect's schema and its validator
+        working-directory: connect/schema/v0.1
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Agent Chat tests, strict (nothing may be skipped)
+        env:
+          CHAT_STRICT: '1'
+        run: CONNECT_SCHEMA_DIR="$GITHUB_WORKSPACE/connect/schema/v0.1" node --test --test-timeout=120000 chat/tests/*.test.mjs

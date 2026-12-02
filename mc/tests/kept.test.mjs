@@ -1,0 +1,25 @@
+// Nothing the old page said was lost when the page was drawn again.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { buildModel } from '../tools/model.mjs';
+import { files, section, cards, problems, line, text } from './pages.mjs';
+const NOW = '2026-01-10T12:00:00Z'; const j = (f) => JSON.parse(readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'));
+const world = (o = {}, c = {}) => Object.assign(buildModel({ observed_at: NOW, repos: [{ name: 'os', issues: o.issues || [], comments: [], closed: [], merged: [] }] }, j('kpis/functions.example.json'), j('fixtures/directory.json'), NOW), { asks: { generated_at: NOW, answers_read_at: NOW, asks: [] }, commitments: { from: NOW, to: '2026-01-24T12:00:00Z', items: [], ready_open: [], exceptions: [], ...c }, roadmap: { generated_at: NOW, views: {}, exceptions: [] }, ...o.more });
+const issue = { number: 5, title: 'Question 5', html_url: 'https://github.com/example/os/issues/5', created_at: NOW, updated_at: NOW, labels: ['founder-decision'], pull_request: false, author: { login: 'a', id: 2 }, assignees: [] };
+const ready = (o) => ({ occurrence_id: 'R1@2026-03-01', responsibility_id: 'R1', title: 'Far work', state: 'scheduled', due_at: '2026-03-01T17:00:00Z', ready_at: '2026-01-10T08:00:00Z', acting_owner: 'agent:eng', ...o });
+const at = (m) => files(m);
+
+test('a request with no card: the two ways to say it are two, one of them hidden, and it never contradicts itself', () => {
+  const p = problems(at(world({ issues: [issue] }))['index.html']).find((x) => /Question 5/.test(x)); assert.match(p, /class="calm small" hidden>Somebody asked you for a decision on GitHub, and there is no card yet\. We don&#39;t know if you need to do anything\.</); assert.match(p, /class="calmwait small">Somebody asked for a decision\. Whether there is a card is unknown\.</); assert.ok(!/we don't know yet/.test(line(p)), line(p));
+  const q = problems(at(world({ issues: [issue], more: { asks: null } }))['index.html']).find((x) => /Question 5/.test(x)); assert.ok(!/nothing to do/.test(line(q))); assert.match(line(q), /Whether there is a card is unknown\. .*You: we don't know yet/);
+});
+test('work that is ready stays in sight: not started, held at a limit, waiting on a person', () => {
+  const f = at(world({}, { ready_open: [ready(), ready({ occurrence_id: 'R2@2026-03-01', responsibility_id: 'R2', acting_owner: 'human:founder' })] })); assert.match(line(section(f['records.html'], 'ready')), /Ready, waiting on a person: founder 1/); assert.ok(problems(f['index.html']).some((x) => /One piece of work has not started/.test(x) && /Engineer has it/.test(x)));
+  const m = world({}, { ready_open: [ready()] }); m.agents = m.agents.map((a) => (a.id === 'agent:eng' ? { ...a, wip: 2, wip_cap: 2 } : a)); const g = at(m); assert.match(line(section(g['records.html'], 'ready')), /Ready, owner already at their limit: Engineer 1/); assert.ok(!problems(g['index.html']).some((x) => /has not started/.test(x)));
+});
+test('a missing list of ready work is said, in words', () => { for (const ready_open of [undefined, null, {}]) assert.match(line(section(at(world({}, { ready_open }))['index.html'], 'problems')), /We could not read which work is ready/); assert.doesNotMatch(line(section(at(world())['index.html'], 'problems')), /which work is ready/); });
+test('work marked done without evidence says so where it is listed', () => { const it = ready({ state: 'completed', due_at: '2026-01-12T17:00:00Z' }); const f = at(world({}, { items: [it], exceptions: [{ level: 'action', kind: 'completed_without_evidence', occurrence_id: it.occurrence_id, responsibility_id: 'R1', acting_owner: 'agent:eng' }] })); assert.match(line(section(f['records.html'], 'next')), /Far work Marked done without evidence/); assert.doesNotMatch(line(section(at(world({}, { items: [ready()] }))['records.html'], 'next')), /without evidence/); });
+test('a number that needs attention leads to its area on Records', () => { const m = world(); m.functions[1].kpis = [{ id: 'k', name: 'A bad number', value: 9, status: 'attention', source: 'x' }]; const f = at(m); const p = problems(f['index.html']).find((x) => /A bad number: 9/.test(x)); const to = /href="records\.html#(area-[^"]*)"/.exec(p); assert.ok(to); assert.ok(f['records.html'].includes(`id="${to[1]}"`)); });
+test('exact times of reading and building are on Records; a time that is not known says so', () => { const h = at(world())['records.html']; assert.match(h, /<time datetime="2026-01-10T12:00:00Z">2026-01-10T12:00:00Z<\/time>/); assert.match(line(h), /Data read 2026-01-10T12:00:00Z ?, built 2026-01-10T12:00:00Z/); for (const observed_at of [null, undefined, 'nonsense']) assert.match(line(at(world({ more: { observed_at } }))['records.html']), /Data read at an unknown time/); });
+test('a status that limits an agent keeps its recorded code', () => { const m = world(); m.agents[0].status = 'DEGRADED'; assert.match(section(at(m)['records.html'], 'team'), /title="DEGRADED">Limited</); });

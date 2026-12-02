@@ -33,7 +33,7 @@ const login = async (s) => (await s.go(`https://${PW}/x`, { method: 'POST', head
 
 // ---------- the routes ----------
 const ID = '3f2b8c1e-0000-4000-8000-000000000000'; const MSG = 'MC-CHAT-MX1O48NK-ABCDEFGHIJ12345';
-const ROUTES = [['GET', '/chat/api/agent/inbox'], ['GET', '/chat/api/agent/conversations'], ['GET', `/chat/api/agent/conversations/${ID}/messages`], ['POST', `/chat/api/agent/conversations/${ID}/messages`]];
+const ROUTES = [['GET', '/chat/api/agent/inbox'], ['GET', '/chat/api/agent/conversations'], ['GET', `/chat/api/agent/conversations/${ID}/messages`], ['POST', `/chat/api/agent/conversations/${ID}/messages`], ['GET', `/chat/api/agent/files/${ID}/1`]];
 const METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'];
 for (const [m, p] of ROUTES) {
   test(`agent route: ${m} ${p.replace(ID, ':id').replace(MSG, ':id')} goes to Chat's handler, never to the site`, async () => {

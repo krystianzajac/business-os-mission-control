@@ -1,0 +1,96 @@
+{
+ "today": {
+  "ground": {
+   "light": "#f8f7f5",
+   "dark": "#181615"
+  },
+  "surface": {
+   "light": "#f8f7f5",
+   "dark": "#181615"
+  },
+  "soft": {
+   "light": "#eeece8",
+   "dark": "#282523"
+  },
+  "text": {
+   "light": "#1b1917",
+   "dark": "#f1efec"
+  },
+  "quiet": {
+   "light": "#625d58",
+   "dark": "#b0aaa4"
+  },
+  "line": {
+   "light": "#dedad4",
+   "dark": "#37332f"
+  },
+  "edge": {
+   "light": "#837c75",
+   "dark": "#857e77"
+  },
+  "act": {
+   "light": "#1f55b5",
+   "dark": "#9dbcf5"
+  },
+  "on-act": {
+   "light": "#ffffff",
+   "dark": "#101c33"
+  },
+  "yours": {
+   "light": "#e9e7e3",
+   "dark": "#302c2a"
+  },
+  "trouble": {
+   "light": "#a82a1e",
+   "dark": "#ff958a"
+  },
+  "on-trouble": {
+   "light": "#ffffff",
+   "dark": "#2a0906"
+  },
+  "dot": {
+   "light": "#1f55b5",
+   "dark": "#9dbcf5"
+  },
+  "focus": {
+   "light": "#1f55b5",
+   "dark": "#9dbcf5"
+  },
+  "yours-text": {
+   "light": "#1b1917",
+   "dark": "#f1efec"
+  },
+  "theirs": {
+   "light": "#f8f7f5",
+   "dark": "#181615"
+  },
+  "theirs-text": {
+   "light": "#1b1917",
+   "dark": "#f1efec"
+  },
+  "tick": {
+   "light": "#625d58",
+   "dark": "#b0aaa4"
+  },
+  "ok": {
+   "light": "#2b5f3c",
+   "dark": "#93cfa5"
+  },
+  "warn": {
+   "light": "#84480a",
+   "dark": "#f2c283"
+  },
+  "warn-bg": {
+   "light": "#f3ece2",
+   "dark": "#33291d"
+  },
+  "float": {
+   "light": "0 0 0 #0000",
+   "dark": "0 0 0 #0000"
+  },
+  "radius": {
+   "light": "22px",
+   "dark": "22px"
+  }
+ }
+}

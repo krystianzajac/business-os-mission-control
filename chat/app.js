@@ -2,14 +2,17 @@
 // demo mode (?demo=1) uses synthetic fixtures with no network beyond this folder.
 import { buildEnvelope } from './lib/envelope.js';
 import { attribute, isActive, principalById, publicDirectory, shortId } from './lib/attribution.js';
-import { acknowledgements } from './lib/delivery.js';
+import { acknowledgements, overdue } from './lib/delivery.js';
+import { EMOJI, GROUPS, findEmoji, emojiOf } from './lib/emoji.js';
 import { renderMarkdown, previewText } from './lib/markdown.js';
 import { avatarColour, avatarColours, initials, relativeTime, clockTime, dayLabel, dayTime, dayWord, fullDateTime } from './lib/format.js';
 import { viewerState } from './lib/viewer.js';
 import { whoTag, tagNeeded } from './lib/who.js';
 import { voiceFace } from './lib/voice-face.js';
+import { filesFace, sizeWords } from './lib/files-face.js';
+import { savedName } from './lib/file-name.js';
 import { demoPresent } from './lib/demo.js';
-import { askWords, maySend, cameOrWent, changedWords, clearWords, eventText, forRoomNow, goneFrom, hasReader, hint, isGroup, isPerson, mayChange, outcome, roomIsAnother, roomName, sendWords, timeline, waiting } from './lib/groups.js';
+import { list, maySend, cameOrWent, changedWords, clearWords, eventText, forRoomNow, goneFrom, hasReader, hint, hintParts, isGroup, isPerson, mayChange, outcome, roomIsAnother, roomName, sendWords, timeline, waiting } from './lib/groups.js';
 import { ackTail, sendTail, isStored, isRefusal, afterError, unsentWords, isConversation, areConversations, areMessages } from './lib/send.js';
 
 const DEMO = new URLSearchParams(location.search).get('demo') === '1';
@@ -41,6 +44,8 @@ const ICONS = {
   sent: '<path d="m5 12.5 4 4 10-10"/>',
   clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
   down: '<path d="m6 9 6 6 6-6"/>', up: '<path d="m6 15 6-6 6 6"/>', right: '<path d="m9 6 6 6-6 6"/>', left: '<path d="m15 6-6 6 6 6"/>',
+  smile: '<circle cx="12" cy="12" r="8.5"/><path d="M8.5 14a4 4 0 0 0 7 0M9.5 9.5h.01M14.5 9.5h.01"/>',
+  reply: '<path d="M10 8 5 12l5 4M5 12h9a5 5 0 0 1 5 5v1"/>',
   more: '<circle cx="5.5" cy="12" r=".8"/><circle cx="12" cy="12" r=".8"/><circle cx="18.5" cy="12" r=".8"/>',
   mute: '<path d="M6 16V11a6 6 0 0 1 9.5-4.9M18 11v5l1.5 2H7M10 20h4M4 4l16 16"/>',
   bell: '<path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20h4"/>',
@@ -53,7 +58,8 @@ const icon = (name) => { const s = document.createElementNS('http://www.w3.org/2
 // ---------- data sources ----------
 function liveSource() {
   const call = async (path, init = {}) => {
-    const res = await fetch(`api/${path}`, { credentials: 'same-origin', ...init, headers: { 'content-type': 'application/json', 'x-business-os-chat': '1', ...(init.headers || {}) } });
+    const headers = { 'content-type': 'application/json', 'x-business-os-chat': '1', ...(init.headers || {}) }; if (init.body instanceof FormData) delete headers['content-type']; // the form says its own
+    const res = await fetch(`api/${path}`, { credentials: 'same-origin', ...init, headers });
     const body = await res.json().catch(() => null);
     if (!res.ok) throw Object.assign(new Error(body?.error || `Request failed (${res.status})`), { status: res.status, refused: isRefusal(res.status, body) });
     return body ?? {};
@@ -70,7 +76,9 @@ function liveSource() {
     messages: async (id) => or((d) => isConversation(d.conversation) && areMessages(d.messages), await call(`conversations/${enc(id)}/messages`)),
     create: async (agents, send_key, people = [], group = false) => or(isConversation, (await post('conversations', { agents, send_key, ...(group ? { people, group: true } : {}) })).conversation),
     change: (id, b) => post(`conversations/${enc(id)}/members`, b),
-    send: async (id, msg) => (await post(`conversations/${enc(id)}/messages`, msg)).message,
+    send: async (id, { files, ...msg }) => { if (!files?.length) return (await post(`conversations/${enc(id)}/messages`, msg)).message; const f = new FormData(); f.append('message', JSON.stringify(msg)); for (const x of files) f.append('file', x.blob, x.name); return (await call(`conversations/${enc(id)}/messages`, { method: 'POST', body: f })).message; },
+    files: true,
+    react: (id, mid, emoji, add) => (add ? post(`conversations/${enc(id)}/messages/${enc(mid)}/reactions`, { emoji }) : call(`conversations/${enc(id)}/messages/${enc(mid)}/reactions/${enc(emoji)}`, { method: 'DELETE' })),
   };
 }
 
@@ -89,8 +97,8 @@ async function demoSource() {
   }
   const byId = (id) => convs.find((c) => c.id === id);
   const forMe = (c) => { const a = acknowledgements(c.messages); return c.messages.filter((m) => m.author !== DEMO_ME.principal && a.get(m.id)?.some((x) => x.who === DEMO_ME.principal && x.state !== 'acknowledged')).length; };
-  const lateOf = (c) => { const a = acknowledgements(c.messages); return c.messages.map((m) => (m.envelope?.due && Date.parse(m.envelope.due) < Date.now() && a.get(m.id)?.some((x) => !x.replied) ? m.envelope.due : null)).filter(Boolean).sort()[0] || null; };
-  const summary = (c) => ({ ...c, messages: undefined, to_acknowledge: forMe(c), late_since: lateOf(c), last: c.messages.filter((m) => m.kind === 'message' && (m.body || m.envelope.type !== 'ACK')).pop() || null });
+  const lateOf = (c) => [...overdue(c.messages, Date.now()).values()].sort((x, y) => Date.parse(x.due) - Date.parse(y.due))[0] || null;
+  const summary = (c) => ({ ...c, messages: undefined, to_acknowledge: forMe(c), late_since: lateOf(c)?.due || null, late_action: lateOf(c)?.action || null, last: c.messages.filter((m) => m.kind === 'message' && (m.body || m.envelope.type !== 'ACK')).pop() || null });
   return {
     viewer: V,
     init: async () => ({ me: DEMO_ME, directory: publicDirectory(directory, domainOf), groups: true }),
@@ -114,6 +122,7 @@ async function demoSource() {
       c.messages.push(m);
       return m;
     },
+    react: async (id, mid, emoji, add) => { const m = byId(id).messages.find((x) => x.id === mid); const l = (m.reactions || []).map((r) => ({ ...r, who: r.who.filter((w) => w !== DEMO_ME.principal) })); if (add) { const r = l.find((x) => x.emoji === emoji); if (r) r.who.push(DEMO_ME.principal); else l.push({ emoji, who: [DEMO_ME.principal] }); } m.reactions = l.filter((r) => r.who.length); return { reactions: m.reactions }; },
   };
 }
 
@@ -195,7 +204,7 @@ function renderHome() {
     const unread = c && isUnread(c) && !S.V.isMuted(c.id);
     const a = h('a', { class: 'pin', href: c ? `#/c/${encodeURIComponent(c.id)}` : `#/new/${encodeURIComponent(id)}` },
       avatar(id),
-      h('span', { class: 'pin-label' }, h('span', { text: nameOf(id) }), h('span', { class: 'sr-only', text: unread ? ', pinned, unread' : ', pinned' }), unread ? h('span', { class: 'dot', 'aria-hidden': 'true' }) : null), tagEl(id), c?.late_since ? h('span', { class: 'late', text: lateText(c.late_since) }) : null, c ? toAck(c) : null);
+      h('span', { class: 'pin-label' }, h('span', { text: nameOf(id) }), h('span', { class: 'sr-only', text: unread ? ', pinned, unread' : ', pinned' }), unread ? h('span', { class: 'dot', 'aria-hidden': 'true' }) : null), tagEl(id), c?.late_since ? h('span', { class: 'late', text: lateText(c.late_since, c.late_action) }) : null, c ? toAck(c) : null);
     if (c) touchMenu(a, () => openCtx(c));
     pinEl.append(h('li', {}, a));
   }
@@ -206,13 +215,15 @@ const toAck = (c) => (c.to_acknowledge ? h('span', { class: 'to-ack', text: `${c
 const dayAt = (iso) => `${dayWord(iso).replace(/^(Today|Yesterday)$/, (w) => w.toLowerCase())} ${clockTime(iso)}`;
 /** A time inside a sentence: the day is not capitalised, but for a name of a day. */
 const inLine = (iso, now) => dayTime(iso, now).replace(/^Yesterday/, 'yesterday');
-const lateText = (due) => `No answer yet, was due ${dayAt(due)}`;
+const lateText = (due, action = 'answer') => `${action === 'thumb' ? 'Not confirmed yet' : 'No answer yet'}, was due ${dayAt(due)}`;
 /** Does a name with its mark stand in front of this text? Then it wraps: a mark, and above all the end of an id, is never cut. */
 const marked = (m) => m.author !== S.me.principal && !!tags(m.author);
 /** What the list says of the last message: who, unless it is the row's own agent; someone unverified is said first and never as that agent. */
+/** A message of files only, in a word. */
+const filesWord = (l = []) => (l.length === 1 ? (l[0].type === 'application/pdf' ? 'PDF' : l[0].type?.startsWith('image/') ? 'Photo' : 'File') : l.every((f) => f.type?.startsWith('image/')) ? `${l.length} photos` : `${l.length} files`);
 function previewOf(c) {
   const m = c.last; if (!m) return 'No messages yet';
-  const agents = agentsOf(c); const text = previewText(m.body); const sp = m.payload?.dictated ? ', spoken' : ''; // as the message says Spoken
+  const agents = agentsOf(c); const text = m.body || !m.payload?.files?.length ? previewText(m.body) : filesWord(m.payload.files); const sp = m.payload?.dictated ? ', spoken' : ''; // as the message says Spoken
   if (m.author === S.me.principal) return `You${sp}: ${text}`;
   if (!attribute(m.author, m.envelope, S.directory).verified) return `Unverified sender${sp}: ${text}`;
   return isGroup(c) || agents.length > 1 || m.author !== agents[0] ? `${named(m.author)}${sp}: ${text}` : sp ? `Spoken: ${text}` : text;
@@ -232,7 +243,7 @@ function rowEl(c) {
     h('span', { class: 'row-main' },
       h('span', { class: 'row-top' }, h('span', { class: 'row-name', text: convName(c) }), h('span', { class: 'row-time', text: relativeTime(last?.created_at || c.created_at) })),
       isGroup(c) ? groupTag(agents) : tagEl(agents),
-      h('span', { class: 'row-bottom' }, c.late_since ? h('span', { class: 'row-preview late', text: lateText(c.late_since) }) : h('span', { class: `row-preview${c.last && marked(c.last) && previewOf(c).includes(tags(c.last.author)) ? ' whole' : ''}`, text: previewOf(c) }),
+      h('span', { class: 'row-bottom' }, c.late_since ? h('span', { class: 'row-preview late', text: lateText(c.late_since, c.late_action) }) : h('span', { class: `row-preview${c.last && marked(c.last) && previewOf(c).includes(tags(c.last.author)) ? ' whole' : ''}`, text: previewOf(c) }),
         muted ? h('span', { class: 'muted-icon', title: 'Muted' }, icon('mute'), h('span', { class: 'sr-only', text: ', muted' })) : null,
         unread ? h('span', { class: `dot${muted ? ' dot-muted' : ''}`, role: 'img', 'aria-label': 'Unread' }) : null), toAck(c)));
   const more = h('button', { class: 'row-more', type: 'button', 'aria-label': `Options for ${convName(c)}`, title: 'Options', onclick: () => openCtx(c) }, icon('more'));
@@ -357,7 +368,7 @@ function leave() {
 /** What was being written stays with its own chat. */
 function swapBox(id) {
   VOICE.drop(); if (S.boxOf) S.drafts.set(S.boxOf, { text: $('text').value, replyTo: S.replyTo });
-  const d = S.drafts.get(id) || { text: '', replyTo: null };
+  const d = S.drafts.get(id) || { text: '', replyTo: null }; FILES.show(id);
   S.boxOf = id; $('text').value = d.text; renderTo(); S.replyTo = d.replyTo; renderReplyBar(); autoGrow(); VOICE.fresh();
 }
 /** What the service says of a chat: its messages and, in a group, what happened to the room and who is asked there. */
@@ -403,12 +414,11 @@ function renderMessages(mode) {
   const list = $('msgs'); list.replaceChildren();
   const now = Date.now();
   const enriched = S.messages.map((m) => ({ ...m, attribution: m.kind === 'system' ? null : attribute(m.author, m.envelope, S.directory) }));
-  S.acks = acknowledgements(enriched);
+  S.acks = acknowledgements(enriched); S.late = overdue(enriched, Date.now());
   const byId = new Map(enriched.map((m) => [m.id, m]));
   const readAt = S.V.readAt(S.current.id);
   const group = isGroup(S.current) || agentsOf(S.current).length > 1;
   const shown = enriched.filter((m) => m.kind !== 'system' && !isThumb(m));
-  S.ackNext = shown.filter((m) => m.author !== S.me.principal && mineAck(m) && mineAck(m).state !== 'acknowledged').at(-1)?.id; // the newest that waits for me says it in words
   let above = null; let unreadSep = null;
   const items = timeline(shown, group ? S.events : [], { now, marked: (id) => !!tags(id), unknown: (m) => (m.attribution?.verified === false ? m.attribution.note || 'unverified' : '') });
   for (const x of items) {
@@ -439,6 +449,12 @@ function renderMessages(mode) {
 
 /** The name in a quote; a message whose sender is not verified is never quoted under a plain name. */
 const quoted = (t) => (t.author === S.me.principal && t.attribution?.verified !== false ? 'You' : t.attribution?.verified ? named(t.author) : `Unverified sender (${tagOf(t.author)})`);
+/** A message's files: photos shown, PDFs offered as a download; a kind this page doesn't know is not offered at all. */
+function filesEl(m) {
+  const l = Array.isArray(m.payload?.files) && !DEMO ? m.payload.files : []; const at = (f) => `api/files/${encodeURIComponent(m.id)}/${Number(f.n)}`;
+  return l.filter((f) => Number.isInteger(f.n) && f.n >= 1 && f.n <= 4).map((f) => (['image/jpeg', 'image/png', 'image/webp'].includes(f.type) ? h('a', { class: 'file-link', href: at(f), target: '_blank', rel: 'noopener' }, h('img', { class: 'file-photo', src: at(f), alt: String(f.name || 'Photo'), loading: 'lazy', ...(f.width > 0 && f.height > 0 ? { width: String(f.width), height: String(f.height) } : {}) }))
+    : f.type === 'application/pdf' ? h('a', { class: 'file-doc', href: at(f), download: savedName(f.name, f.type), text: `${f.name} · ${sizeWords(Number(f.bytes) || 0)}` }) : null)).filter(Boolean);
+}
 function messageEl(m, { mine, group, byId, above, now, head }) {
   const a = m.attribution;
   const bubble = h('div', { class: 'bubble' });
@@ -447,18 +463,21 @@ function messageEl(m, { mine, group, byId, above, now, head }) {
     h('span', { class: 'sr-only', text: 'In reply to ' }), h('strong', { text: quoted(target) }), h('span', { text: previewText(target.body, 120) })));
   const content = h('div', { class: 'content' });
   content.innerHTML = renderMarkdown(m.body); // escaped first, safe subset only (lib/markdown.js)
-  bubble.append(content);
+  bubble.append(...filesEl(m), content);
   const meta = h('div', { class: 'meta' }, h('time', { datetime: m.created_at, title: fullDateTime(m.created_at), text: clockTime(m.created_at) }), m.payload?.dictated ? h('span', { class: 'spoken', text: 'Spoken' }) : null, statusEl(m, mine));
   bubble.append(meta);
-  const late = m.envelope?.due && Date.parse(m.envelope.due) < now && (S.acks.get(m.id) || []).some((x) => !x.replied) ? lateText(m.envelope.due) : '';
+  const owed = S.late?.get(m.id); const late = owed ? lateText(owed.due, owed.action) : '';
 
   if (m.earlier) bubble.prepend(h('p', { class: 'earlier', text: 'A reply to an earlier message' }));
   const li = h('li', { class: `msg ${mine ? 'mine' : 'theirs'}${isGroup(S.current) ? ' in-group' : ''}${head ? ' head' : ''}`, id: `m-${m.id}`, 'data-id': m.id });
   if (!mine && head && isGroup(S.current)) li.append(h('span', { class: 'face' }, avatar(m.author, 36)));
   if (!mine && (head || !group) && (group || !a.verified || m.author !== agentsOf(S.current)[0])) li.append(h('button', { type: 'button', class: 'sender', onclick: () => openProfile([m.author]) }, h('span', { text: a.verified ? nameOf(m.author) : a.name }), group ? kindEl(m.author) : null, a.verified ? tagEl(m.author) : null));
   if (!mine && a.note) li.append(h('span', { class: 'note', text: a.note }));
-  const tools = h('div', { class: 'tools' }, h('button', { type: 'button', 'aria-label': `Options for message at ${clockTime(m.created_at)}`, title: 'Options', onclick: () => openActions(m) }, icon('more')));
+  // On a laptop the row shows on hover, on a phone after a long press: react, reply, and the message's options. Nothing otherwise.
+  const at = clockTime(m.created_at); const ackLike = m.envelope?.type === 'ACK';
+  const tools = h('div', { class: 'tools' }, ...(S.current.past || ackLike ? [] : [h('button', { type: 'button', class: 'react-open', 'aria-label': `React to the message at ${at}`, 'aria-expanded': 'false', title: 'React', onclick: (e) => { e.stopPropagation(); openPill(li, m, e.currentTarget); } }, icon('smile')), h('button', { type: 'button', 'aria-label': `Reply to the message at ${at}`, title: 'Reply', onclick: () => startReply(m) }, icon('reply'))]), h('button', { type: 'button', 'aria-label': `Options for message at ${at}`, title: 'Options', onclick: () => openActions(m) }, icon('more')));
   li.append(h('div', { class: 'line' }, bubble, tools));
+  m.reactions = Array.isArray(m.reactions) ? m.reactions.filter((r) => typeof r?.emoji === 'string' && Array.isArray(r.who) && r.who.length && r.who.every((w) => typeof w === 'string')) : []; if (m.reactions.length) li.append(reactionsEl(m));
   if (late) li.append(h('span', { class: 'late', text: late }));
   if (mine && isGroup(S.current)) li.append(...groupStatus(m));
   bubbleGestures(li, bubble, m);
@@ -479,7 +498,9 @@ function statusEl(m, mine) {
   if (!mine) {
     const my = mineAck(m); if (!my) return null;
     const on = my.state === 'acknowledged';
-    return h('button', { type: 'button', class: `thumb${on ? ' on' : ''}`, title: on ? 'You have read and understood this' : 'I’ve read and understood', 'aria-label': on ? 'You have read and understood this. Who and when' : 'I’ve read and understood this message', onclick: (e) => { e.stopPropagation(); if (on) openActions(m); else acknowledge(m); } }, icon('thumb'), m.id === S.ackNext ? h('span', { text: 'I’ve read and understood' }) : null);
+    const thumb = h('button', { type: 'button', class: `thumb${on ? ' on' : ''}`, title: on ? 'You have read and understood this' : 'I’ve read and understood', 'aria-label': on ? 'You have read and understood this. Who and when' : 'I’ve read and understood this message', onclick: (e) => { e.stopPropagation(); if (on) openActions(m); else acknowledge(m); } }, icon('thumb'));
+    // Only a message that asks has a thumb for the person, and it says so in words until it is given.
+    return on ? thumb : h('span', { class: 'ack-ask' }, h('span', { class: 'ack-words', text: 'Please confirm you’ve read this' }), thumb);
   }
   if (!all.length || isGroup(S.current)) return h('span', { class: 'status', role: 'img', 'aria-label': 'Sent' }, icon('sent'));
   const label = `Sent. Read and understood by ${yes} of ${all.length}.`;
@@ -511,7 +532,7 @@ function bubbleGestures(li, bubble, m) {
   bubble.addEventListener('pointerdown', (e) => {
     if (e.pointerType === 'mouse') return;
     start = { x: e.clientX, y: e.clientY };
-    timer = setTimeout(() => { start = null; openActions(m); }, 450);
+    timer = setTimeout(() => { start = null; showTools(li); }, 450);
   });
   bubble.addEventListener('pointermove', (e) => {
     if (!start) return;
@@ -524,6 +545,50 @@ function bubbleGestures(li, bubble, m) {
   bubble.addEventListener('pointerup', end);
   bubble.addEventListener('pointercancel', end);
   bubble.addEventListener('contextmenu', (e) => { if (matchMedia('(hover: none)').matches) { e.preventDefault(); openActions(m); } });
+}
+
+// Reactions. Information only: never a confirmation or an answer; the asked thumb is the confirmation.
+const QUICK = ['👍', '❤️', '👎', '😂', '🎉'];
+function showTools(li) { document.querySelectorAll('.msg.tools-open').forEach((x) => x !== li && x.classList.remove('tools-open')); li.classList.add('tools-open'); li.querySelector('.tools button')?.focus(); }
+function closePill() { document.querySelectorAll('.react-pill').forEach((p) => { p.closest('.msg')?.querySelector('.react-open')?.setAttribute('aria-expanded', 'false'); p.remove(); }); }
+function openPill(li, m, from) {
+  const was = li.querySelector('.react-pill'); closePill(); if (was) return;
+  const pill = h('div', { class: 'react-pill', role: 'group', 'aria-label': 'React with' }, ...QUICK.map((e) => h('button', { type: 'button', class: 'react-one', 'aria-label': `React with ${e}`, title: e, text: e, onclick: () => { closePill(); reactTo(m, e, !mineIn(m, e)); from.focus(); } })), h('button', { type: 'button', class: 'react-one react-more', 'aria-label': 'More emoji', title: 'More emoji', onclick: () => { closePill(); openPicker(m, from); } }, h('span', { 'aria-hidden': 'true', text: '+' })));
+  pill.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); closePill(); from.focus(); } });
+  from.setAttribute('aria-expanded', 'true'); li.querySelector('.line').append(pill); pill.querySelector('button').focus();
+}
+/** The full picker: our own list, grouped as a phone groups it, with search over our names and shortcodes. */
+function openPicker(m, from) {
+  const grid = (l) => h('div', { class: 'emoji-grid' }, ...l.map((x) => h('button', { type: 'button', class: 'emoji-one', 'aria-label': x.name, title: `${x.name} ${x.codes[0]}`, text: x.e, onclick: () => { $('profile').close(); reactTo(m, x.e, !mineIn(m, x.e)); from?.focus(); } })));
+  const all = h('div', { class: 'emoji-groups' }, ...GROUPS.flatMap((g) => [h('h3', { class: 'emoji-group', text: g }), grid(EMOJI.filter((x) => x.group === g))]));
+  const found = h('div', { class: 'emoji-found', role: 'status' }); const q = h('input', { type: 'search', id: 'emoji-search', placeholder: 'Search emoji or :code:', 'aria-label': 'Search emoji', autocomplete: 'off' });
+  q.addEventListener('input', () => { const t = q.value.trim(); all.hidden = !!t; const l = findEmoji(t); found.replaceChildren(...(t ? [l.length ? grid(l) : h('p', { class: 'sheet-note', text: 'No emoji by that name.' })] : [])); });
+  sheet('React', q, found, all); q.focus();
+}
+// :shortcode: in the box: a short list of matches above it; Enter or Tab puts the emoji in, Escape closes it. A whole :code: is put in by itself.
+const SUGGEST = { open: false, at: 0, l: [], from: 0 };
+function suggestEmoji() {
+  const ta = $('text'); const box = $('emoji-suggest'); const upto = ta.value.slice(0, ta.selectionStart); const whole = /:([a-z0-9_+\-]{2,30}):$/i.exec(upto);
+  if (whole && emojiOf(whole[1])) { const e = emojiOf(whole[1]); const i = upto.length - whole[0].length; ta.setRangeText(e, i, upto.length, 'end'); return closeSuggest(); }
+  const part = /(^|\s):([a-z0-9_+\-]{2,30})$/i.exec(upto); const l = part ? findEmoji(part[2], 6) : [];
+  if (!l.length) return closeSuggest();
+  Object.assign(SUGGEST, { open: true, at: 0, l, from: upto.length - part[2].length - 1 });
+  box.replaceChildren(...l.map((x, i) => h('li', { id: `emoji-s-${i}`, role: 'option', 'aria-selected': String(i === 0), onpointerdown: (ev) => { ev.preventDefault(); SUGGEST.at = i; putSuggest(); } }, h('span', { class: 'emoji', 'aria-hidden': 'true', text: x.e }), h('span', { text: ` ${x.codes.find((c) => c.startsWith(`:${part[2].toLowerCase()}`)) || x.codes[0]} ` }), h('small', { text: x.name }))));
+  box.hidden = false; ta.setAttribute('aria-activedescendant', 'emoji-s-0');
+}
+function closeSuggest() { SUGGEST.open = false; $('emoji-suggest').hidden = true; $('text').removeAttribute('aria-activedescendant'); }
+function putSuggest() { const ta = $('text'); const x = SUGGEST.l[SUGGEST.at]; if (!x) return; ta.setRangeText(`${x.e} `, SUGGEST.from, ta.selectionStart, 'end'); closeSuggest(); ta.dispatchEvent(new Event('input')); ta.focus(); }
+function moveSuggest(d) { SUGGEST.at = (SUGGEST.at + d + SUGGEST.l.length) % SUGGEST.l.length; [...$('emoji-suggest').children].forEach((li, i) => li.setAttribute('aria-selected', String(i === SUGGEST.at))); $('text').setAttribute('aria-activedescendant', `emoji-s-${SUGGEST.at}`); }
+const mineIn = (m, e) => !!m.reactions?.find((r) => r.emoji === e)?.who.includes(S.me.principal);
+async function reactTo(m, emoji, add) {
+  const conv = S.current.id;
+  try { await S.src.react(conv, m.id, emoji, add); } catch (e) { toast(e.refused ? `Not saved: ${e.message}` : 'Not sure it was saved. Look again in a moment.'); return; }
+  try { const d = await S.src.messages(conv); if (S.current?.id === conv) { takeIn(d); renderMessages('refresh'); } } catch { /* saved; the next look shows it */ }
+}
+function reactionsEl(m) {
+  const names = (r) => list(r.who.map((w) => (w === S.me.principal ? 'you' : named(w))));
+  return h('div', { class: 'reactions' }, ...m.reactions.map((r) => { const mine = r.who.includes(S.me.principal); const label = `${r.emoji} ${r.who.length}, from ${names(r)}${mine && !S.current.past ? '. Tap to take yours back' : ''}`;
+    return h('button', { type: 'button', class: `reaction${mine ? ' mine' : ''}`, 'aria-label': label, title: label, onclick: () => (mine && !S.current.past ? reactTo(m, r.emoji, false) : sheet(`${r.emoji} from`, h('ul', { class: 'reactors' }, ...r.who.map((w) => h('li', { text: w === S.me.principal ? 'You' : named(w) }))))) }, h('span', { class: 'emoji', 'aria-hidden': 'true', text: r.emoji }), h('span', { 'aria-hidden': 'true', text: String(r.who.length) })); }));
 }
 
 function openActions(m) {
@@ -545,13 +610,16 @@ function openActions(m) {
 /** Replying to an agent asks it: the button says so, and it can be taken off before sending. */
 function startReply(m) { if (S.current.past) return; S.replyTo = m; if (isGroup(S.current) && !isPerson(m.author) && S.current.participants.includes(m.author)) { const t = S.to.get(S.current.id) || []; if (!t.includes(m.author)) S.to.set(S.current.id, [...t, m.author]); } renderTo(); renderReplyBar(); VOICE.focus(); }
 /** Only a group's box and Send have the sentence as their description; nothing of it stays for another kind of conversation. */
-function describe(on) { for (const id of ['text', 'send']) if (on) $(id).setAttribute('aria-describedby', 'to-hint'); else $(id).removeAttribute('aria-describedby'); if (!on) { $('to-hint').textContent = ''; $('to-ask').replaceChildren(); S.shown = null; } }
+function describe(on) { for (const id of ['text', 'send']) if (on) $(id).setAttribute('aria-describedby', 'to-hint'); else $(id).removeAttribute('aria-describedby'); if (!on) { $('to-hint').textContent = ''; $('to-ask').textContent = ''; $('who-face').replaceChildren(); S.shown = null; } }
 /** The button above the box and the sentence under it: whom a message is for. */
 function renderTo() {
-  const c = S.current; const b = $('to-ask'); if ($('profile').open && $('ask-hint') && (c.past || S.askFor !== c.id)) $('profile').close(); describe(isGroup(c) && !c.past && S.boxOf === c.id); b.hidden = !isGroup(c) || !!c.past || S.boxOf !== c.id; $('to-hint').hidden = b.hidden; if (b.hidden) return;
+  const c = S.current; const b = $('to-ask'); if ($('profile').open && $('ask-hint') && (c.past || S.askFor !== c.id)) $('profile').close(); describe(isGroup(c) && !c.past && S.boxOf === c.id); const off = !isGroup(c) || !!c.past || S.boxOf !== c.id; $('who-line').hidden = off; if (off) return;
   const to = S.to.get(c.id) || []; // never changed here: only by the person, or by a reply they make
-  b.replaceChildren(...[to.length ? avatar(to[0], 28) : null, h('span', { class: 'ask-name' }, h('span', { class: 'ask-words', text: askWords(to, nameOf, c) }), to.length ? tagEl(to[0]) : null), icon('next')].filter(Boolean));
-  const words = hint(c, S.me.principal, to, (id) => named(id)); $('to-hint').textContent = words; S.shown = { id: c.id, room: c.room, to: [...to] };
+  // One line: the face of whom it asks first, what is asked and who reads it, and a link to change it.
+  $('who-face').replaceChildren(...(to.length ? [avatar(to[0], 28)] : []));
+  const parts = hintParts(c, S.me.principal, to, (id) => named(id)); const words = hint(c, S.me.principal, to, (id) => named(id));
+  $('to-hint').replaceChildren(h('strong', { text: parts.lead }), parts.rest ? ` ${parts.rest}` : '');
+  b.textContent = to.length ? 'Change' : 'Ask someone'; b.setAttribute('aria-label', to.length ? 'Change whom you ask' : 'Ask someone'); S.shown = { id: c.id, room: c.room, to: [...to] };
   if ($('profile').open && $('ask-hint')) { if (S.askRoom !== c.room) openAsk(S.askRoom); else { $('ask-hint').textContent = words; $('ask-none').hidden = !to.length; $('ask-clear').hidden = !to.length; } } autoGrow();
 }
 /** Whom to ask: everybody in it, each with a tick that counts at once. The heading, the sentence and the buttons stay; the list scrolls. */
@@ -576,7 +644,7 @@ async function send(e) {
   e.preventDefault();
   const ta = $('text');
   const text = ta.value.trim();
-  if (!text || !ready()) return;
+  if ((!text && !FILES.count) || !ready()) return;
   ta.value = ''; VOICE.fresh();
   await sendText(text);
 }
@@ -585,16 +653,17 @@ const sendable = () => !!S.current && !S.current.past && (!isGroup(S.current) ||
 const ready = () => { if (sendable()) return true; if (S.current && !S.current.past) renderConvHead(); return false; };
 async function sendText(text, dictated) {
   const { shown } = S;
-  const f = { conv: S.current.id, text, msg: { text, in_reply_to: S.replyTo?.id || undefined, send_key: crypto.randomUUID(), ...(dictated ? { dictated } : {}), ...(isGroup(S.current) ? { room: shown.room, to: shown.to } : {}) } };
-  S.to.delete(S.current.id);
+  const files = FILES.take();
+  const f = { conv: S.current.id, text, msg: { ...(files.length ? { files } : {}), text, in_reply_to: S.replyTo?.id || undefined, send_key: crypto.randomUUID(), ...(dictated ? { dictated } : {}), ...(isGroup(S.current) ? { room: shown.room, to: shown.to } : {}) } };
+  // Whom it asks stays, as an email keeps its To: only the person changes it (a reply to an agent adds that agent).
   autoGrow(); S.replyTo = null; renderReplyBar(); renderTo();
   await deliver(f);
 }
 // A message without its tick is not known to be stored. Trying again uses the same key, so the service can't store it twice.
 // Only the service's own answer about this very message makes it sent. Unsent text is kept in this tab only, so that a reload does not lose it.
 const FAILED = 'business-os-chat:unsent';
-function keepFailed() { if (DEMO) return; try { sessionStorage.setItem(`${FAILED}:${S.me.principal}`, JSON.stringify(S.failed.map((f) => ({ conv: f.conv, text: f.text, msg: f.msg, refused: !!f.refused, tail: f.tail || null })))); } catch { /* in memory only */ } }
-function loadFailed() { if (DEMO) return; try { const a = JSON.parse(sessionStorage.getItem(`${FAILED}:${S.me.principal}`) || '[]'); S.failed = a.filter((f) => f && typeof f.conv === 'string' && typeof f.text === 'string' && f.msg && typeof f.msg.send_key === 'string').map((f) => ({ conv: f.conv, text: f.text, msg: f.msg, refused: f.refused === true, tried: f.refused !== true, tail: typeof f.tail === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(f.tail) ? f.tail : null })); } catch { S.failed = []; } }
+function keepFailed() { if (DEMO) return; try { sessionStorage.setItem(`${FAILED}:${S.me.principal}`, JSON.stringify(S.failed.map((f) => { const { files, ...msg } = f.msg; return { conv: f.conv, text: f.text, msg, refused: !!f.refused, tail: f.tail || null, lost: f.lost || files?.length || 0 }; }))); } catch { /* in memory only */ } }
+function loadFailed() { if (DEMO) return; try { const a = JSON.parse(sessionStorage.getItem(`${FAILED}:${S.me.principal}`) || '[]'); S.failed = a.filter((f) => f && typeof f.conv === 'string' && typeof f.text === 'string' && f.msg && typeof f.msg.send_key === 'string').map((f) => ({ conv: f.conv, text: f.text, msg: f.msg, refused: f.refused === true, tried: f.refused !== true, lost: Number.isInteger(f.lost) && f.lost > 0 && f.lost <= 4 ? f.lost : 0, tail: typeof f.tail === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(f.tail) ? f.tail : null })); } catch { S.failed = []; } }
 /** The one receipt: this very message, its words, what it answers and its spoken mark. Sending, refreshing and reloading all ask it. */
 const receipt = (m, f) => (isStored(m, { tail: f.tail, principal: S.me.principal, conv: f.conv, body: f.text, replyTo: f.msg.in_reply_to ?? null, dictated: f.msg.dictated, type: 'STATUS' }));
 async function deliver(f) {
@@ -634,6 +703,7 @@ function failedEl(f) {
   const ask = (what) => () => { if (f.refused === true) return what === 'Edit' ? edit() : drop(); f.ask = what; redraw(); };
   const target = S.messages.find((m) => m.id === f.msg.in_reply_to);
   const author = target && { ...target, attribution: attribute(target.author, target.envelope, S.directory) };
+  const unsent = unsentWords(f);
   const quote = author ? h('div', { class: 'quote whole' }, h('strong', { text: quoted(author) }), h('span', { text: previewText(target.body, 120) })) : null;
   if (f.draft !== undefined) {
     const ta = h('textarea', { id: editId(f), rows: '3', maxlength: '8000', 'aria-label': 'Edit the message that was not sent' }); ta.value = f.draft; ta.addEventListener('input', () => { f.draft = ta.value; if (!ta.value.trim()) f.emptied = true; });
@@ -646,9 +716,10 @@ function failedEl(f) {
   }
   return h('li', { class: 'msg mine failed' }, h('div', { class: 'line' }, h('div', { class: 'bubble' }, quote, h('p', { text: f.text }))),
     h('span', { class: 'late', role: 'status', title: f.why }, ...(f.ask ? [f.ask === 'Edit' ? 'It may have been sent. An edited one is a new message. ' : 'It may have been sent. ', button(f.ask, f.ask === 'Edit' ? edit : drop), ' ', button('Keep', () => { f.ask = null; redraw(); })]
-      : [`${unsentWords(f)} `, button('Try again', () => deliver(f)), ' ', button('Edit', ask('Edit')), ' ', button('Discard', ask('Discard'))])));
+      : f.lost ? [`${unsent} ${f.lost === 1 ? 'Its photo or file is not kept on this device: attach it again.' : `Its ${f.lost} photos or files are not kept on this device: attach them again.`} `, button('Edit', ask('Edit')), ' ', button('Discard', ask('Discard'))]
+      : [`${unsent} `, button('Try again', () => deliver(f)), ' ', button('Edit', ask('Edit')), ' ', button('Discard', ask('Discard'))])));
 }
-function autoGrow() { const ta = $('text'); ta.style.height = 'auto'; ta.style.height = `${Math.min(ta.scrollHeight, 160)}px`; $('send').disabled = !ta.value.trim() || (isGroup(S.current) && !maySend(S.shown, S.current, S.me.principal)); VOICE.draw(); }
+function autoGrow() { const ta = $('text'); ta.style.height = 'auto'; ta.style.height = `${Math.min(ta.scrollHeight, 160)}px`; $('send').disabled = (!ta.value.trim() && !FILES.count) || (isGroup(S.current) && !maySend(S.shown, S.current, S.me.principal)); VOICE.draw(); }
 
 // ---------- new chat ----------
 function openNewChat(preselect) {
@@ -684,6 +755,7 @@ async function startChat(agents = [...document.querySelectorAll('#agent-list inp
 }
 
 // ---------- routing ----------
+let FILES = { waiting: [], count: 0, take: () => [], show() {} };
 let VOICE = { draw() {}, focus() { $('text').focus(); }, fresh() {}, drop() {}, hide() {}, on: false, holds: false };
 /** Something spoken would be lost by leaving: the microphone closes, the address goes back, and it is asked. */
 function stays() {
@@ -725,6 +797,7 @@ async function main() {
     S.V = S.src.viewer || viewerState(storage, `business-os-chat:v1:${S.me.principal}`);
     S.conversations = await S.src.conversations();
     loadFailed();
+    FILES = filesFace({ $, h, changed: () => autoGrow() }); if (DEMO || !S.src.files) $('attach').hidden = true;
     VOICE = voiceFace({ $, h, name: typeof init.voice === 'string' && !DEMO ? init.voice : null, viewer: () => S.V, words: S.src.words, canSend: sendable, ready, send: (text, spoken) => { VOICE.fresh(); sendText(text, spoken ? 'service' : undefined); } });
     for (const f of S.failed) f.tail = await sendTail(S.me.principal, f.msg.send_key).catch(() => null);
   } catch (e) {
@@ -748,6 +821,8 @@ async function main() {
   $('conv-who').addEventListener('click', () => (isGroup(S.current) ? openRoom() : openProfile(agentsOf(S.current))));
   $('composer').addEventListener('submit', send);
   $('text').addEventListener('input', autoGrow);
+  $('text').addEventListener('input', suggestEmoji); $('text').addEventListener('blur', () => setTimeout(closeSuggest, 0));
+  $('text').addEventListener('keydown', (e) => { if (!SUGGEST.open) return; if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); moveSuggest(e.key === 'ArrowDown' ? 1 : -1); } else if ((e.key === 'Enter' || e.key === 'Tab') && !e.isComposing) { e.preventDefault(); e.stopImmediatePropagation(); putSuggest(); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeSuggest(); } });
   $('text').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(hover: hover)').matches) { e.preventDefault(); $('composer').requestSubmit(); } });
   $('reply-cancel').addEventListener('click', () => { S.replyTo = null; renderReplyBar(); VOICE.focus(); });
   $('agent-filter').addEventListener('input', () => renderAgentOptions());
@@ -755,6 +830,7 @@ async function main() {
   $('act-reply').addEventListener('click', () => { $('actions').close(); if (S.actionFor) startReply(S.actionFor); });
   $('act-close').addEventListener('click', () => $('actions').close());
   for (const d of document.querySelectorAll('dialog')) d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
+  document.addEventListener('pointerdown', (e) => { if (!e.target.closest('.react-pill, .react-open')) closePill(); if (!e.target.closest('.msg.tools-open .tools')) document.querySelectorAll('.msg.tools-open').forEach((x) => x.classList.remove('tools-open')); });
   document.addEventListener('pointerdown', (e) => { if (!e.target.closest('.row-wrap.revealed')) closeRevealed(); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && VOICE.holds && !document.querySelector('dialog[open]')) return VOICE.escape(); if (e.key === 'Escape' && S.current && !document.querySelector('dialog[open]') && !wide()) location.hash = '#/'; });
   addEventListener('hashchange', route);

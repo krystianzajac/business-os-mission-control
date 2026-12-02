@@ -5,6 +5,7 @@ import { mkdtempSync } from '../tools/temp.mjs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { calmClient } from '../tools/calm-client.mjs';
+import { files } from './pages.mjs';
 import { buildModel } from '../tools/model.mjs';
 import { build } from '../tools/build.mjs';
 
@@ -21,12 +22,15 @@ test('a page left open stops being calm, by itself and when it is looked at agai
   const a = run(T); a.env.t = T + 31 * 60e3; a.every(); assert.equal(a.say.hidden, true); assert.equal(a.wait.hidden, false);
   for (const ev of ['visibilitychange', 'pageshow', 'focus']) { const b = run(T); b.env.t = T + 31 * 60e3; b.on[ev](); assert.equal(b.say.hidden, true, ev); }
 });
-test('the page ships every calm line hidden, measured from its oldest source, with this function', () => {
-  const fx = (f) => JSON.parse(readFileSync(new URL(`../${f}`, import.meta.url), 'utf8')); const at = '2026-01-10T11:58:00Z'; const oldest = '2026-01-10T11:40:00Z';
-  const snap = { observed_at: at, repos: [{ name: 'r', issues: [], comments: [], closed: [], merged: [] }] }; const out = mkdtempSync(join(tmpdir(), 'mccc-'));
-  build(Object.assign(buildModel(snap, fx('kpis/functions.example.json'), fx('fixtures/directory.json'), '2026-01-10T12:00:00Z'), { commitments: { from: at, to: '2026-01-24T12:00:00Z', items: [], ready_open: [], exceptions: [] }, asks: { generated_at: oldest, asks: [] } }), out);
-  const h = readFileSync(join(out, 'index.html'), 'utf8');
-  const lines = [...h.matchAll(/<(?:p|span) class="calm ([^>]*)>/g)].map((m) => m[1]); assert.ok(lines.length >= 3); for (const l of lines) assert.match(l, / hidden/);
-  assert.equal((h.match(/class="calmwait/g) || []).length, lines.length); assert.match(h, /Not confirmed as current/);
-  assert.ok(h.includes(calmClient.toString())); assert.match(h, new RegExp(`builtAt:"${oldest}"`)); assert.match(h, /\[hidden\]\{display:none!important\}/);
+test('the pages ship every claim hidden, each measured from the oldest source of its own part, with this function', () => {
+  const fx = (f) => JSON.parse(readFileSync(new URL(`../${f}`, import.meta.url), 'utf8')); const at = '2026-01-10T11:58:00Z'; const oldest = '2026-01-10T11:40:00Z'; const road = '2026-01-10T11:35:00Z';
+  const make = (o = {}) => files(Object.assign(buildModel({ observed_at: at, repos: [{ name: 'r', issues: [], comments: [], closed: [], merged: [] }] }, fx('kpis/functions.example.json'), fx('fixtures/directory.json'), '2026-01-10T12:00:00Z'), { functions: [], commitments: { from: at, to: '2026-01-24T12:00:00Z', items: [], ready_open: [], exceptions: [] }, asks: { generated_at: oldest, answers_read_at: at, asks: [] }, roadmap: { generated_at: road, views: {}, exceptions: [] }, ...o }));
+  const f = make(); for (const page of ['index.html', 'records.html']) { const h = f[page]; const say = [...h.matchAll(/<\w+ class="[^"]*\bcalm(?!wait)\b[^>]*>/g)].map((x) => x[0]); assert.ok(say.length, page); for (const t of say) assert.match(t, / hidden>$/, t); for (const t of h.matchAll(/<\w+ class="[^"]*\bcalmwait\b[^>]*>/g)) assert.doesNotMatch(t[0], / hidden/); }
+  const i = f['index.html']; assert.equal((i.match(/<a class="row[^"]* calm"/g) || []).length, 3); assert.equal((i.match(/<a class="row[^"]* calmwait"/g) || []).length, 3);
+  const body = /<body[^>]*>/.exec(i)[0]; assert.match(body, new RegExp(`data-waiting="${oldest}"`)); assert.match(body, new RegExp(`data-problems="${road}"`)); assert.match(body, new RegExp(`data-roadmap="${road}"`)); assert.match(body, /data-limit="30"/);
+  // Every claim stands in a part that is measured.
+  for (const x of i.matchAll(/\bcalm(?!wait)\b/g)) { const before = i.slice(0, x.index); const src = before.lastIndexOf('data-src="'); assert.ok(src > 0 && ['waiting', 'problems', 'roadmap'].includes(before.slice(src + 10).split('"')[0])); }
+  for (const t of [{ asks: { generated_at: oldest, asks: [] } }, { commitments: null }]) assert.match(/<body[^>]*>/.exec(make(t)['index.html'])[0], /data-waiting=""/);
+  assert.ok(f['mc.js'].includes(calmClient.toString())); assert.match(f['mc.js'], /builtAt:document\.body\.dataset\[k\]/); assert.match(f['mc.js'], /\[data-src="'\+k\+'"\] /);
+  assert.match(readFileSync(new URL('../../chat/lib/look.css', import.meta.url), 'utf8'), /\[hidden\] \{ display: none !important; \}/);
 });

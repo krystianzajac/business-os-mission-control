@@ -127,8 +127,77 @@ CREATE TRIGGER voice_use_stays BEFORE DELETE ON voice_use BEGIN SELECT RAISE(ABO
 -- It must let the upsert through, which comes here before its ON CONFLICT: refused is only less than there is, or another row's number.
 CREATE TRIGGER voice_use_once BEFORE INSERT ON voice_use WHEN EXISTS (SELECT 1 FROM voice_use WHERE (principal = NEW.principal AND day = NEW.day AND kind = NEW.kind AND ms > NEW.ms) OR (rowid = NEW.rowid AND NOT (principal = NEW.principal AND day = NEW.day AND kind = NEW.kind))) BEGIN SELECT RAISE(ABORT, 'what was used only grows'); END;
 -- No message without words, but an acknowledgement and a voice note (its attachment in the same transaction).
-CREATE TRIGGER messages_say_something BEFORE INSERT ON messages WHEN NEW.kind = 'message' AND NEW.body = '' AND COALESCE(json_extract(NEW.envelope, char(36) || '.type'), '') <> 'ACK' AND NOT EXISTS (SELECT 1 FROM attachments WHERE message_id = NEW.id) BEGIN SELECT RAISE(ABORT, 'a message without words'); END;
+CREATE TRIGGER messages_say_something BEFORE INSERT ON messages WHEN NEW.kind = 'message' AND NEW.body = '' AND COALESCE(json_extract(NEW.envelope, char(36) || '.type'), '') <> 'ACK' AND NOT EXISTS (SELECT 1 FROM attachments WHERE message_id = NEW.id) AND NOT EXISTS (SELECT 1 FROM files WHERE message_id = NEW.id) BEGIN SELECT RAISE(ABORT, 'a message without words'); END;
 CREATE TRIGGER messages_have_their_sound BEFORE INSERT ON messages WHEN EXISTS (SELECT 1 FROM attachments WHERE message_id = NEW.id) AND NOT EXISTS (SELECT 1 FROM attachment_sounds WHERE message_id = NEW.id) BEGIN SELECT RAISE(ABORT, 'a note without its sound'); END;
+
+-- Reactions: an emoji from a person or an agent on a message they see, one per who, emoji and message. Information only: never a
+-- confirmation, an approval, an answer or consent. Taken back by its author (the server deletes only the caller's own); both audited. Its room
+-- is the conversation's newest member row when it was made, removed_room when it was taken back: whoever was out at either never sees that change.
+CREATE TABLE reactions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT CHECK (id > 0),
+  message_id TEXT NOT NULL REFERENCES messages(id),
+  who TEXT NOT NULL,
+  emoji TEXT NOT NULL CHECK (typeof(emoji) = 'text' AND length(emoji) BETWEEN 1 AND 16),
+  room INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  removed_room INTEGER,
+  removed_at TEXT,
+  CHECK ((removed_room IS NULL) = (removed_at IS NULL))
+);
+-- One that stands for each who, emoji and message; taken back is a recorded change, not a deletion.
+CREATE UNIQUE INDEX reactions_standing ON reactions (message_id, who, emoji) WHERE removed_room IS NULL;
+CREATE TRIGGER reactions_no_delete BEFORE DELETE ON reactions BEGIN SELECT RAISE(ABORT, 'a reaction is kept; taking it back is marked'); END;
+CREATE TRIGGER reactions_taken_back BEFORE UPDATE ON reactions WHEN OLD.removed_room IS NOT NULL OR NEW.removed_room IS NULL OR NEW.removed_at IS NULL OR NEW.id IS NOT OLD.id OR NEW.message_id IS NOT OLD.message_id OR NEW.who IS NOT OLD.who OR NEW.emoji IS NOT OLD.emoji OR NEW.room IS NOT OLD.room OR NEW.created_at IS NOT OLD.created_at OR NEW.removed_room IS NOT (SELECT max(e.id) FROM members e WHERE e.conversation_id = (SELECT conversation_id FROM messages WHERE id = OLD.message_id)) BEGIN SELECT RAISE(ABORT, 'a reaction is taken back once, in the room as it is, and is not changed'); END;
+CREATE TRIGGER reactions_once BEFORE INSERT ON reactions WHEN NEW.removed_room IS NOT NULL OR NEW.removed_at IS NOT NULL OR EXISTS (SELECT 1 FROM reactions WHERE (message_id = NEW.message_id AND who = NEW.who AND emoji = NEW.emoji AND removed_room IS NULL) OR id = NEW.id) OR NOT EXISTS (SELECT 1 FROM messages WHERE id = NEW.message_id AND kind = 'message' AND COALESCE(json_extract(envelope, char(36) || '.type'), '') <> 'ACK') OR NEW.room IS NOT (SELECT max(e.id) FROM members e WHERE e.conversation_id = (SELECT conversation_id FROM messages WHERE id = NEW.message_id)) BEGIN SELECT RAISE(ABORT, 'a reaction is one, on a message, in the room as it is'); END;
+-- Files a person sends with a message: photos, screenshots and PDFs, at most four, numbered from 1. In one transaction: each
+-- row, then its bytes as long as the row says, then the message. Kept as they came; an administrator's erasure takes only the bytes, all of them.
+CREATE TABLE files (
+  message_id TEXT NOT NULL REFERENCES messages(id) DEFERRABLE INITIALLY DEFERRED,
+  n INTEGER NOT NULL CHECK (typeof(n) = 'integer' AND n BETWEEN 1 AND 4),
+  media_type TEXT NOT NULL CHECK (media_type IN ('image/jpeg', 'image/png', 'image/webp', 'application/pdf')),
+  bytes INTEGER NOT NULL CHECK (typeof(bytes) = 'integer' AND bytes > 0 AND bytes <= 1500000),
+  sha256 TEXT NOT NULL CHECK (length(sha256) = 64 AND sha256 NOT GLOB '*[^0-9a-f]*'),
+  name TEXT NOT NULL CHECK (typeof(name) = 'text' AND length(name) BETWEEN 1 AND 200),
+  width INTEGER CHECK (width IS NULL OR (typeof(width) = 'integer' AND width > 0)),
+  height INTEGER CHECK (height IS NULL OR (typeof(height) = 'integer' AND height > 0)),
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (message_id, n),
+  CHECK ((width IS NULL) = (height IS NULL) AND (width IS NULL) = (media_type = 'application/pdf'))
+);
+CREATE TRIGGER files_no_update BEFORE UPDATE ON files BEGIN SELECT RAISE(ABORT, 'a file is kept'); END;
+CREATE TRIGGER files_no_delete BEFORE DELETE ON files BEGIN SELECT RAISE(ABORT, 'a file is kept'); END;
+CREATE TRIGGER files_once BEFORE INSERT ON files WHEN EXISTS (SELECT 1 FROM files WHERE (message_id = NEW.message_id AND n = NEW.n) OR rowid = NEW.rowid) OR EXISTS (SELECT 1 FROM messages WHERE id = NEW.message_id) OR (NEW.n > 1 AND NOT EXISTS (SELECT 1 FROM files WHERE message_id = NEW.message_id AND n = NEW.n - 1)) BEGIN SELECT RAISE(ABORT, 'a file is kept, comes in order, and before its message'); END;
+CREATE TABLE file_bytes (
+  message_id TEXT NOT NULL REFERENCES messages(id) DEFERRABLE INITIALLY DEFERRED,
+  n INTEGER NOT NULL,
+  data BLOB NOT NULL,
+  PRIMARY KEY (message_id, n)
+);
+CREATE TRIGGER file_bytes_no_update BEFORE UPDATE ON file_bytes BEGIN SELECT RAISE(ABORT, 'a file is kept as it came'); END;
+CREATE TRIGGER file_bytes_once BEFORE INSERT ON file_bytes WHEN typeof(NEW.data) <> 'blob' OR EXISTS (SELECT 1 FROM file_bytes WHERE (message_id = NEW.message_id AND n = NEW.n) OR rowid = NEW.rowid) OR EXISTS (SELECT 1 FROM messages WHERE id = NEW.message_id) OR NOT EXISTS (SELECT 1 FROM files WHERE message_id = NEW.message_id AND n = NEW.n AND bytes = length(NEW.data)) BEGIN SELECT RAISE(ABORT, 'a file is kept as it came: after its row, as long as that says, before its message'); END;
+CREATE TRIGGER messages_have_their_files BEFORE INSERT ON messages WHEN EXISTS (SELECT 1 FROM files f WHERE f.message_id = NEW.id AND NOT EXISTS (SELECT 1 FROM file_bytes b WHERE b.message_id = f.message_id AND b.n = f.n)) BEGIN SELECT RAISE(ABORT, 'a file without its bytes'); END;
+CREATE TRIGGER messages_files_from_people BEFORE INSERT ON messages WHEN EXISTS (SELECT 1 FROM files WHERE message_id = NEW.id) AND (NEW.kind <> 'message' OR NEW.author NOT GLOB 'human:*') BEGIN SELECT RAISE(ABORT, 'files come from a person, in a message'); END;
+-- Files an administrator erased: their bytes are gone, all of them, and nothing puts them back. The message and the rows stay.
+-- Nothing puts them back because no bytes come after their message (file_bytes_once); an erasure is only of a message that is there.
+CREATE TABLE files_erased (
+  message_id TEXT NOT NULL PRIMARY KEY REFERENCES messages(id),
+  erased_by TEXT NOT NULL,
+  erased_at TEXT NOT NULL
+);
+CREATE TRIGGER files_erased_no_update BEFORE UPDATE ON files_erased BEGIN SELECT RAISE(ABORT, 'an erasure is kept'); END;
+CREATE TRIGGER files_erased_no_delete BEFORE DELETE ON files_erased BEGIN SELECT RAISE(ABORT, 'an erasure is kept'); END;
+CREATE TRIGGER files_erased_once BEFORE INSERT ON files_erased WHEN EXISTS (SELECT 1 FROM files_erased WHERE message_id = NEW.message_id OR rowid = NEW.rowid) OR NOT EXISTS (SELECT 1 FROM files WHERE message_id = NEW.message_id) OR EXISTS (SELECT 1 FROM file_bytes WHERE message_id = NEW.message_id) BEGIN SELECT RAISE(ABORT, 'an erasure is of files whose bytes are all gone, once'); END;
+-- How many bytes of files a person stored in a day. The limits are counted by the route against this and against all files.
+CREATE TABLE file_use (
+  principal TEXT NOT NULL,
+  day TEXT NOT NULL,
+  bytes INTEGER NOT NULL CHECK (typeof(bytes) = 'integer' AND bytes > 0),
+  PRIMARY KEY (principal, day)
+);
+CREATE TRIGGER file_use_more BEFORE UPDATE ON file_use WHEN NEW.bytes < OLD.bytes OR NEW.principal <> OLD.principal OR NEW.day <> OLD.day BEGIN SELECT RAISE(ABORT, 'what was used only grows'); END;
+CREATE TRIGGER file_use_stays BEFORE DELETE ON file_use BEGIN SELECT RAISE(ABORT, 'what was used only grows'); END;
+-- As voice_use_once: the upsert comes here before its ON CONFLICT, so refused is only less than there is, or another row's number.
+CREATE TRIGGER file_use_once BEFORE INSERT ON file_use WHEN EXISTS (SELECT 1 FROM file_use WHERE (principal = NEW.principal AND day = NEW.day AND bytes > NEW.bytes) OR (rowid = NEW.rowid AND NOT (principal = NEW.principal AND day = NEW.day))) BEGIN SELECT RAISE(ABORT, 'what was used only grows'); END;
 
 -- What a write refuses in its own transaction: the room is another than the one its writer saw, or it is full.
 CREATE TABLE room_guard (refused TEXT NOT NULL);
@@ -298,6 +367,10 @@ CREATE TRIGGER retired_key BEFORE INSERT ON agent_keys WHEN EXISTS (SELECT 1 FRO
 CREATE TRIGGER retired_voice BEFORE INSERT ON voice_use WHEN EXISTS (SELECT 1 FROM retired WHERE principal = NEW.principal) BEGIN SELECT RAISE(ABORT, 'this id is retired'); END;
 CREATE TRIGGER retired_voice_more BEFORE UPDATE ON voice_use WHEN EXISTS (SELECT 1 FROM retired WHERE principal = NEW.principal) BEGIN SELECT RAISE(ABORT, 'this id is retired'); END;
 CREATE TRIGGER retired_erasure BEFORE INSERT ON voice_erased WHEN EXISTS (SELECT 1 FROM retired WHERE principal = NEW.erased_by) BEGIN SELECT RAISE(ABORT, 'this id is retired'); END;
+CREATE TRIGGER retired_reaction BEFORE INSERT ON reactions WHEN EXISTS (SELECT 1 FROM retired WHERE principal = NEW.who) BEGIN SELECT RAISE(ABORT, 'this id is retired'); END;
+CREATE TRIGGER retired_files BEFORE INSERT ON file_use WHEN EXISTS (SELECT 1 FROM retired WHERE principal = NEW.principal) BEGIN SELECT RAISE(ABORT, 'this id is retired'); END;
+CREATE TRIGGER retired_files_more BEFORE UPDATE ON file_use WHEN EXISTS (SELECT 1 FROM retired WHERE principal = NEW.principal) BEGIN SELECT RAISE(ABORT, 'this id is retired'); END;
+CREATE TRIGGER retired_files_erasure BEFORE INSERT ON files_erased WHEN EXISTS (SELECT 1 FROM retired WHERE principal = NEW.erased_by) BEGIN SELECT RAISE(ABORT, 'this id is retired'); END;
 CREATE TRIGGER retired_member BEFORE INSERT ON members WHEN EXISTS (SELECT 1 FROM retired WHERE (principal = NEW.principal AND NEW.act IN ('start', 'add', 'back')) OR (principal = NEW.by AND NEW.act IN ('start', 'add', 'remove', 'leave'))) BEGIN SELECT RAISE(ABORT, 'this id is retired'); END;
 -- What a sign-in asks in its transaction, also when it has nothing to write.
 CREATE TABLE retired_guard (refused TEXT NOT NULL);

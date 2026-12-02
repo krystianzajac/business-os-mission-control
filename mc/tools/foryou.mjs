@@ -14,7 +14,10 @@ const text = (x) => typeof x === 'string' && x.trim() !== '';
 /** Something a reader can see: not only spaces, marks or characters that show nothing. */
 const named = (x) => typeof x === 'string' && /[\p{L}\p{N}\p{P}\p{S}]/u.test(x.replace(/[\p{Default_Ignorable_Code_Point}\u2800]/gu, ''));
 const nameOf = (...xs) => xs.find(named) || 'Title not recorded';
-const person = (x) => String(x.acting_owner || '').startsWith('human:');
+/** The plain title, the occurrence's own or its responsibility's, before any raw one. */
+export const plainOf = (model, x) => [x && x.plain_title, model.plainTitles && x && model.plainTitles.get(x.responsibility_id)].find(named);
+/** Waiting holds the founder's. Another person's record is the roadmap's or, when late, stuck or flagged, a problem under their name. */
+const person = (x) => x.acting_owner === 'human:founder';
 const dateOf = (occurrenceId) => (String(occurrenceId || '').match(/@(\d{4}-\d\d-\d\d)$/) || [])[1];
 
 /** Asks come as {generated_at, asks: []}. A bare array still shows its cards, but proves no age. */
@@ -23,18 +26,8 @@ export function readAsks(asks) {
   return { list: list(raw), generated_at: wrapped ? asks.generated_at : undefined, ok: Array.isArray(raw) && raw.every((a) => obj(a) && text(a.id) && text(a.question)) };
 }
 
-/**
- * GitHub decisions raised for a person. One is left out only when an open card names exactly that decision, by its message
- * id or the link to its comment, and nothing else carries the same name. An issue never covers what is asked inside it.
- */
-export function raised(model, openCards) {
-  const all = list(model.attention); const named = new Set(openCards.map((a) => a.ref).filter(text));
-  const names = (d) => [d.message_id, /#issuecomment-\d+$/.test(d.url) ? d.url : null].filter(text);
-  return all.filter((d) => !names(d).some((n) => named.has(n) && all.filter((x) => names(x).includes(n)).length === 1));
-}
-
-/** Same GitHub issue, for wording only: it relates a card and a decision and never hides either. */
-export function sameIssue(ref, url) {
+/** Same GitHub issue: repo#5 or owner/repo#5, and its link. */
+function sameIssue(ref, url) {
   const r = /^(?:([\w.-]+)\/)?([\w.-]+)#(\d+)$/.exec(text(ref) ? ref : ''); const u = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/(?:issues|pull)\/(\d+)(?:#issuecomment-\d+)?$/.exec(text(url) ? url : '');
   return !!r && !!u && (!r[1] || r[1] === u[1]) && r[2] === u[2] && r[3] === u[3];
 }
@@ -65,46 +58,40 @@ function stillOpen(model, ask, c) {
   if (recordsOf(ask, c).some((i) => i.state === 'missed')) return 'missed';
   return flagged(ask, c) ? 'flagged as a problem' : null;
 }
-const recordsOf = (ask, c) => [...c.items, ...c.ready_open].filter((i) => covers(ask, i));
+export const recordsOf = (ask, c) => [...c.items, ...c.ready_open].filter((i) => covers(ask, i));
 /** A moved record keeps the id of its old date, so its flags are found by the id of the item, not only by the card's date. */
-function flagged(ask, c) {
-  const ids = new Set(recordsOf(ask, c).map((i) => i.occurrence_id).filter(text));
-  return c.exceptions.some((e) => e.level === 'action' && (e.occurrence_id ? ids.has(e.occurrence_id) || covers(ask, e) : e.responsibility_id === ask.id));
-}
+const flagsOf = (ask, c) => { const ids = new Set(recordsOf(ask, c).map((i) => i.occurrence_id).filter(text)); return c.exceptions.filter((e) => e.level === 'action' && (e.occurrence_id ? ids.has(e.occurrence_id) || covers(ask, e) : e.responsibility_id === ask.id)); };
+const flagged = (ask, c) => flagsOf(ask, c).length > 0;
 /** A card may be left closed only when its own commitment, if there is one, is neither flagged, stuck, overdue nor unclear. */
 const recordFine = (model, ask, c) => !flagged(ask, c) && recordsOf(ask, c).every((i) => ['completed', 'cancelled', 'superseded'].includes(i.state) || (['scheduled', 'due', 'running'].includes(i.state) && parseDue(i.due_at) >= Date.parse(model.now)));
-/** A raised decision may be left closed only when nothing about it is missing, doubted or odd. */
-const decisionFine = (d) => named(d.title) && Number.isFinite(parseDue(d.since)) && !!href(d.url) && [undefined, false].includes(d.overdue) && [undefined, true].includes(d.verified);
-
-/** Everything that needs a person: cards, then each open human occurrence or exception with no card, then raised decisions. */
+/** Everything that needs a person: cards, then each open human occurrence or exception with no card. Nothing comes or goes by GitHub. */
 export function needsYou(model) {
   const c = { items: list(obj(model.commitments) && model.commitments.items), ready_open: list(obj(model.commitments) && model.commitments.ready_open), exceptions: list(obj(model.commitments) && model.commitments.exceptions) }; const items = c.items;
-  const cards = readAsks(model.asks).list.map((a) => { const because = a.answered ? stillOpen(model, a, c) : null; return { ...a, question: nameOf(a.question), unclear: !named(a.question) || !recordFine(model, a, c), ...(because ? { answered: null, earlier: a.answered, because } : {}) }; });
+  const cards = readAsks(model.asks).list.map((a) => { const because = a.answered ? stillOpen(model, a, c) : null; const recs = recordsOf(a, c).filter((i) => Number.isFinite(parseDue(i.due_at))); const earliest = recs.map((i) => i.due_at).sort((x, y) => parseDue(x) - parseDue(y))[0]; const apart = !!earliest && parseDue(earliest) !== parseDue(a.due_at); // as instants
+    return { ...a, ...(apart ? { due_at: parseDue(earliest) < parseDue(a.due_at) || !Number.isFinite(parseDue(a.due_at)) ? earliest : a.due_at, cardDue: a.due_at, recordDue: earliest } : {}), flags: flagsOf(a, c), recorded: (recordsOf(a, c).find((i) => ['blocked', 'awaiting_authority', 'unknown', 'missed'].includes(i.state)) || {}).state, question: nameOf(a.question), unclear: !named(a.question) || !recordFine(model, a, c), ...(because ? { answered: null, earlier: a.answered, because } : {}) }; });
   const rows = new Map(); let lone = 0; // one row per occurrence; a record with no occurrence id always stands alone
   const row = (x) => { const k = x.occurrence_id ? `o:${x.occurrence_id}` : `r:${lone++}`; if (!rows.has(k)) rows.set(k, { occurrence_id: x.occurrence_id, responsibility_id: x.responsibility_id, flags: [] }); return rows.get(k); };
   for (const e of (c.exceptions || []).filter((x) => x.level === 'action' && person(x))) {
     const r = row(e); const own = e.occurrence_id ? items.find((i) => i.occurrence_id === e.occurrence_id) : null;
-    Object.assign(r, { question: nameOf(own && own.title, e.responsibility_id), due_at: own && own.due_at }); r.flags.push(e);
+    Object.assign(r, { question: nameOf(plainOf(model, { ...own, responsibility_id: e.responsibility_id }), own && own.title, e.responsibility_id), due_at: own && own.due_at }); r.flags.push(e);
   }
-  for (const i of [...openItems(c), ...c.ready_open].filter(person)) Object.assign(row(i), { question: nameOf(i.title, i.responsibility_id), due_at: i.due_at, state: i.state, unclear: !named(i.title) });
+  for (const i of [...openItems(c), ...c.ready_open].filter(person)) Object.assign(row(i), { question: nameOf(plainOf(model, i), i.title, i.responsibility_id), due_at: i.due_at, state: i.state, unclear: !named(i.title) && !named(plainOf(model, i)) });
   const plain = [...rows.values()].filter((r) => !cards.some((a) => covers(a, r)))
     .map((r) => ({ ...r, id: r.responsibility_id, due_at: r.due_at || dateOf(r.occurrence_id), plain: true }));
-  const decisions = raised(model, cards.filter((a) => !a.answered)).map((d) => ({ question: nameOf(d.title), unclear: !decisionFine(d), link: d.url, why: `On GitHub since ${Number.isFinite(parseDue(d.since)) ? shortDay(d.since, model.now).replace('Today', 'today') : 'an unknown date'}${d.overdue ? ' (overdue)' : ''}`, plain: true, raised: true, see: cards.filter((a) => !a.answered && sameIssue(a.ref, d.url)).map((a) => a.n) }));
-  return [...cards, ...plain, ...decisions];
+  return [...cards, ...plain];
 }
 
+const readable = (c) => Array.isArray(c) && c.every(text);
+/** Cards whose `covers` is there and is no list of names. Their source still names what it names. */
+export const misread = (model) => readAsks(model.asks).list.filter((a) => a.covers !== undefined && !readable(a.covers));
 /**
- * Is every raised decision really shown in For you, on its own card or on the open card that names it, with nothing more to
- * say about it? Only then is it not a problem as well. It starts from no: overdue, unverified, unreadable, missing, repeated,
- * or a count that does not match, and the numbers stay in Problems.
+ * Requests for a decision seen on GitHub that no card here names, answered or not: a labelled issue by repo#number or its link, a message by its
+ * id, when no other request has it, or the link to its comment. A card names all it covers in the list `covers`; without it, its source.
  */
-export function decisionsShown(model, count) {
-  const all = model.attention;
-  if (!Array.isArray(all) || !all.length || count !== all.length || doubts(model, ['github']).length) return false;
-  if (!all.every((d) => obj(d) && text(d.title) && Number.isFinite(parseDue(d.since)) && href(d.url) && d.overdue !== true && d.verified !== false)) return false;
-  if (new Set(all.map((d) => `${d.url} ${d.message_id ?? ''}`)).size !== all.length) return false;
-  const list = needsYou(model).filter((a) => !a.answered); const refs = list.filter((a) => !a.plain).map((a) => a.ref).filter(text);
-  return all.every((d) => list.some((a) => a.raised && a.link === d.url && a.question === d.title) || refs.includes(d.message_id) || refs.includes(d.url));
+export function uncarded(model) {
+  const all = list(model.attention); const names = needsYou(model).filter((a) => !a.plain).flatMap((a) => (readable(a.covers) ? a.covers : [a.ref])).filter(text);
+  const is = (d, n) => n === d.url || (d.source === 'label' ? sameIssue(n, d.url) : n === d.message_id && all.filter((x) => x.message_id === n).length === 1);
+  return all.filter((d) => !names.some((n) => is(d, n))).map((d) => ({ ...d, title: nameOf(d.title) }));
 }
 
 const OWNER = /^(human|agent|service):[a-z0-9][a-z0-9-]{1,62}$/;
@@ -146,16 +133,21 @@ export function roadmapDoubt(model) {
 function githubDoubt(model) {
   const why = obj(model.sources) && Array.isArray(model.sources.snapshot) ? [...model.sources.snapshot] : ['GitHub: not read'];
   if (model.fresh !== true || !current(model, model.observed_at)) why.push('GitHub: age unknown or too old');
-  if (!Array.isArray(model.attention) || !model.attention.every(obj)) why.push('GitHub decisions: not read');
+  if (!Array.isArray(model.attention) || !model.attention.every(obj)) why.push('GitHub requests: not read');
   return why;
 }
 function asksDoubt(model) {
   const asks = readAsks(model.asks); const why = [];
   if (!asks.ok) why.push('cards list: not read or malformed');
   if (!current(model, asks.generated_at)) why.push('cards list: age unknown or too old');
+  if (misread(model).length) why.push('cards list: what a card covers could not be read');
   return why;
 }
-const PROOF = { github: githubDoubt, commitments: commitmentsDoubt, asks: asksDoubt, roadmap: roadmapDoubt };
+/** The answers were read whole, and lately. Not known unless the list of cards says when. */
+const answersDoubt = (model) => (obj(model.asks) && model.asks.answers_incomplete_at !== undefined ? ['answers: the last read was not complete'] : current(model, obj(model.asks) ? model.asks.answers_read_at : undefined) ? [] : ['answers: not known when they were read']);
+/** A roadmap that was never set up makes no claim of its own, but it cannot prove that there is none. */
+const setDoubt = (model) => (obj(model.roadmap) ? [] : ['roadmap: not set up']);
+const PROOF = { answers: answersDoubt, set: setDoubt, github: githubDoubt, commitments: commitmentsDoubt, asks: asksDoubt, roadmap: roadmapDoubt };
 /** Why the named sources are not proven: shape, read and age. Empty only when all of them are. */
 export const doubts = (model, needs) => needs.flatMap((n) => PROOF[n](model));
 
@@ -165,11 +157,15 @@ export const doubts = (model, needs) => needs.flatMap((n) => PROOF[n](model));
  */
 export const QUIET = {
   needs: { needs: ['github', 'commitments', 'asks'], say: 'Nothing needs you right now.', else: 'Unknown whether anything needs you.' },
-  late: { needs: ['commitments'], say: 'No commitments are late, stuck or marked done without evidence.', else: 'Problems unknown: commitments not confirmed as read and current.' },
   due: { needs: ['commitments'], say: 'Nothing due in the window.', else: 'Unknown: commitments not confirmed as read and current.' },
-  roadmap: { needs: ['roadmap'], say: 'Nothing now or in progress.', else: 'Roadmap unknown: not confirmed as read and current.' },
   tasks: { needs: ['github'], say: 'None visible', else: 'Unknown' },
   card: { needs: ['asks'], say: 'No card yet', else: 'Card unknown' },
+  uncarded: { needs: ['asks'], say: "Somebody asked you for a decision on GitHub, and there is no card yet. We don't know if you need to do anything.", else: 'Somebody asked for a decision. Whether there is a card is unknown.' },
+  asked: { needs: ['github', 'asks'], say: 'No request for a decision without a card was seen.', else: 'Unknown whether somebody asked for a decision without a card.' },
+  waiting: { needs: ['github', 'commitments', 'asks', 'answers'], say: 'Nothing is waiting for you', else: 'We could not check what waits for you' },
+  trouble: { needs: ['github', 'commitments', 'asks', 'roadmap', 'set'], say: 'Nothing we track is late or stuck', else: 'We could not check everything' },
+  others: { needs: ['github', 'commitments', 'asks', 'roadmap', 'set'], say: 'Nothing else we track is late or stuck', else: 'We could not check everything' },
+  planned: { needs: ['roadmap', 'set'], say: 'Nothing is planned in the roadmap', else: 'We could not read the roadmap' },
   unlisted: { needs: ['asks'], say: 'no record that this answer closes it', else: 'unknown whether this answer closes it' },
 };
 

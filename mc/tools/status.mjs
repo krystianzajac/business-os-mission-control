@@ -68,10 +68,10 @@ const fmtH = (h) => h == null ? 'insufficient data' : h < 1 ? `${Math.round(h * 
 
 export function analyse(snapshot, now) {
   const repos = Array.isArray(snapshot.repos) ? snapshot.repos : [];
-  const msgs = [];
+  const msgs = []; const once = new Set(); const first = (url, words) => { const k = JSON.stringify([url, words]); return !url || (!once.has(k) && once.add(k)); }; // read twice: the same link with the same words
   for (const r of repos) for (const c of r.comments || []) {
     const e = envelopeOf(c.body);
-    if (e) msgs.push({ env: e, repo: r.name, url: c.html_url, created_at: c.created_at, login: c.user && c.user.login });
+    if (e && first(c.html_url, c.body)) msgs.push({ env: e, repo: r.name, url: c.html_url, created_at: c.created_at, login: c.user && c.user.login });
   }
   const replied = new Map(); // message_id -> earliest reply
   for (const m of msgs) for (const id of m.env.in_reply_to || []) {
@@ -88,11 +88,11 @@ export function analyse(snapshot, now) {
 
   const decisions = [];
   for (const r of repos) for (const i of r.issues || []) {
-    if ((i.labels || []).includes(DECISION_LABEL)) decisions.push({ source: 'label', repo: r.name, title: i.title, url: i.html_url, since: i.created_at });
+    if ((i.labels || []).includes(DECISION_LABEL) && first(i.html_url, i.title)) decisions.push({ source: 'label', repo: r.name, title: i.title, url: i.html_url, since: i.created_at });
   }
-  for (const m of openRequests) {
-    if ((m.env.to || []).includes('human:founder') && ['decision', 'answer'].includes(m.env.expected_response.kind)) {
-      decisions.push({ source: 'envelope', message_id: m.env.message_id, repo: m.repo, title: m.env.label || m.env.message_id, url: m.url, since: m.created_at, overdue: m.overdue });
+  for (const m of msgs) { // whoever replied: a reply by anybody must not hide a request
+    if ((m.env.to || []).includes('human:founder') && m.env.expected_response && ['decision', 'answer'].includes(m.env.expected_response.kind)) {
+      decisions.push({ source: 'envelope', message_id: m.env.message_id, repo: m.repo, title: m.env.label || m.env.message_id, url: m.url, since: m.created_at, overdue: !!(m.env.due && Date.parse(m.env.due) < Date.parse(now)) });
     }
   }
   decisions.sort((a, b) => Date.parse(a.since) - Date.parse(b.since));
@@ -139,18 +139,6 @@ export function render(raw, { now, maxSourceAgeMinutes = 30, directory = null })
   const partial = fresh && doubt.length > 0;
   if (partial) L.push(`> **Not fully read.** ${doubt.join('; ')}: the counts below may be too low.`, '');
   const where = (d) => (href(d.url) ? `[${cell(d.repo)}](${d.url.replace(/[()|\s]/g, encodeURIComponent)})` : cell(d.repo));
-  L.push('## Your attention', '');
-  if (fresh && a.decisions.length === 0 && !doubt.length) {
-    L.push('**No decision is raised in GitHub right now.**', '');
-  } else if (fresh && a.decisions.length === 0) {
-    L.push(`Unknown: ${doubt.join('; ')}, so an empty queue cannot be shown.`, '');
-  } else if (!fresh) {
-    L.push('Unknown: the source is stale, so an empty queue cannot be shown.', '');
-  } else {
-    L.push(`**${partial ? 'at least ' : ''}${a.decisions.length} decision${a.decisions.length === 1 ? '' : 's'} waiting for you**, oldest ${fmtH(hours(a.decisions[0].since, now))}.`, '', '| Decision | Waiting | Where |', '|---|---|---|');
-    for (const d of a.decisions) L.push(`| ${cell(d.title)}${d.overdue ? ' (overdue)' : ''} | ${fmtH(hours(d.since, now))} | ${where(d)} |`);
-    L.push('');
-  }
   const overdue = a.openRequests.filter((r) => r.overdue);
   L.push('## Agents', '',
     `| Measure | Value | Basis |`, `|---|---|---|`,

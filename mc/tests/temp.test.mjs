@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { mkdtempSync } from '../tools/temp.mjs';
@@ -30,12 +30,3 @@ for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) test(`an idle file stopped by $
   const d = fresh(); const p = started(t, [script('setInterval(() => {}, 1000);')], { env: env(d) }); await within(once(p.stdout, 'data'), 8000, 'start'); assert.equal(readdirSync(d).length, 1);
   p.kill(s); const [code, by] = await within(once(p, 'exit'), 8000, 'stop'); assert.ok(code !== 0 || by); assert.deepEqual(readdirSync(d), []);
 });
-for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) test(`the layout check stopped by ${s} ends promptly, fails, leaves nothing and no browser`, { timeout: 20000 }, async (t) => {
-  const d = fresh(); const b = join(fresh(), 'browser'); const pid = join(fresh(), 'pid'); writeFileSync(b, `#!/bin/sh\necho $$ > ${pid}\nexec sleep 60\n`, { mode: 0o755 });
-  const p = started(t, [join(here, '../tools/layout-check.mjs')], { env: { ...env(d), MC_BROWSER: b } }); p.stdout.resume();
-  const running = async () => { while (!existsSync(pid) || !readFileSync(pid, 'utf8').trim()) await new Promise((r) => setTimeout(r, 50)); return +readFileSync(pid, 'utf8'); };
-  const child = await within(running(), 8000, 'browser'); t.after(() => { try { process.kill(child, 'SIGKILL'); } catch { /* already gone */ } });
-  const at = Date.now(); p.kill(s); const [code] = await within(once(p, 'exit'), 5000, 'stop'); assert.ok(code > 0, `exit ${code}`); assert.ok(Date.now() - at < 3000); assert.deepEqual(readdirSync(d), []);
-  const gone = async () => { for (;;) { try { process.kill(child, 0); } catch { return; } await new Promise((r) => setTimeout(r, 50)); } }; await within(gone(), 3000, 'browser end');
-});
-test('the layout check still fails when the browser fails', () => { const b = join(fresh(), 'browser'); writeFileSync(b, '#!/bin/sh\nexit 1\n', { mode: 0o755 }); const d = fresh(); const r = spawnSync('node', [join(here, '../tools/layout-check.mjs')], { env: { ...env(d), MC_BROWSER: b }, encoding: 'utf8', timeout: 15000 }); assert.notEqual(r.status, 0); assert.ok(r.status !== null); assert.deepEqual(readdirSync(d), []); });

@@ -169,7 +169,7 @@ test('normal use still works in each domain, and the flagged person with agents 
   for (const [email, a] of [[A, 'com'], [B, 'org'], [OWNER, 'none'], [OWNER, 'org']]) {
     const c = (await s.start(email, a)).json.conversation; const q = (await s.say(email, c)).json.message;
     assert.deepEqual((await s.call('GET', 'agent/inbox', { key: a })).json.inbox.map((m) => m.id), [q.id], `${email} ${a}`);
-    const r = await s.call('POST', `agent/conversations/${c.id}/messages`, { key: a, body: { text: 'ok', type: 'RESPONSE', in_reply_to: q.id } });
+    const r = await s.call('POST', `agent/conversations/${c.id}/messages`, { key: a, body: { text: 'ok', type: 'RESPONSE', expect: 'ack', in_reply_to: q.id } });
     assert.equal(r.status, 201);
     assert.equal((await s.call('POST', `conversations/${c.id}/messages`, { email, body: { type: 'ACK', in_reply_to: r.json.message.id } })).status, 201);
     assert.equal((await s.call('GET', 'conversations', { email })).json.conversations[0].id, c.id);

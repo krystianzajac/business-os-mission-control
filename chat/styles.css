@@ -151,10 +151,7 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .say-round { width: 60px; height: 60px; border-radius: 50%; border: 1px solid var(--muted); background: transparent; display: grid; place-items: center; flex: none; }
 .say textarea { width: 100%; min-height: 88px; max-height: 240px; resize: none; padding: 12px 16px; border-radius: 16px; border: 1px solid var(--muted); background: var(--bg); font-size: 1.15rem; line-height: 1.4; }
 .say-via .link, .me .link { min-height: 44px; }
-.composer.speaking #to-ask, .composer.speaking #to-hint { display: none; }
-.composer.compact #to-ask, .composer.compact #to-hint { display: none; }
-.say-ask { width: 100%; min-height: 44px; padding: 4px 14px; border: 1px solid var(--muted); border-radius: 22px; background: transparent; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); font-size: .9rem; }
-.say-ask[aria-disabled="true"] { cursor: default; }
+.composer.speaking #who-line { display: none; }
 #say-note { margin: 0 0 8px; }
 .seg { border: 0; padding: 0; margin: 0 0 16px; display: flex; flex-wrap: wrap; gap: 8px; }
 .seg legend { font-weight: 600; padding: 0; margin-bottom: 8px; }
@@ -314,10 +311,6 @@ button.agent-opt { width: 100%; border: 0; background: none; text-align: left; }
 @media (max-width: 374px) { .meta { flex-wrap: wrap; } }
 .to-hint { max-height: 30vh; overflow-y: auto; }
 .readers { display: block; }
-.to-ask { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 4px 14px 4px 10px; text-align: left; border-radius: 24px; background: var(--surface); }
-.to-ask .avatar { --size: 28px; flex: none; }
-.to-ask svg { margin-left: auto; flex: none; width: 18px; height: 18px; }
-.ask-name { min-width: 0; overflow-wrap: anywhere; line-height: 1.25; font-weight: 600; }
 .ask-row { min-height: 60px; }
 .ask-row > span:nth-child(2) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 /* The list gives way; the heading, the sentence and the buttons stay. */
@@ -331,14 +324,57 @@ button.agent-opt { width: 100%; border: 0; background: none; text-align: left; }
 /* However large the text and short the window: the box and Send stay; the sentence gives way first, then the button scrolls. */
 .composer { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; }
 .composer > * { flex: none; }
-.composer > .to-hint { flex: 0 1 auto; min-height: 1.5em; }
-.composer > .to-ask { flex: 0 1 auto; min-height: 48px; overflow-y: auto; }
 .compose-row textarea { max-height: min(160px, 30dvh); }
-/* The edge of what one presses, until the shared token file has it: its Today values. */
-.to-ask { border-color: #757b85; }
-@media (prefers-color-scheme: dark) { .to-ask { border-color: #8b929d; } }
 #ask-said p { margin: 4px 2px; }
-/* Voice: one column for whom it asks, its sentence and speaking; at large text the composer scrolls as one and nothing in it shrinks. */
-#reply-bar, #to-ask, #to-hint, #say-ask, #say, #say-note, #compose-row { width: 100%; max-width: 640px; margin-left: auto; margin-right: auto; }
+/* Voice: one column for whom it asks and speaking; at large text the composer scrolls as one. */
+#reply-bar, #who-line, #say, #say-note, #compose-row { width: 100%; max-width: 640px; margin-left: auto; margin-right: auto; }
 .composer { overflow-y: auto; max-height: 75dvh; }
-.composer > .to-ask { flex: none; max-height: none; overflow: visible; } /* the sentence alone gives way, so that the box and Send stay in reach */
+/* Whom it asks: one line, no box, the same in every state; hidden only while the microphone is open. */
+.who-line { display: block; margin-top: 6px; margin-bottom: 8px; max-height: 30vh; overflow-y: auto; } /* one flow at full width; Change stays on the first line; past 30% it scrolls, whom it asks first */
+.composer > .who-line { flex: none; }
+.who-face { float: left; margin: 0 8px 0 0; } .who-face .avatar { --size: 28px; }
+.who-line .to-hint { display: inline; margin: 0; }
+.to-hint strong { color: var(--text); }
+.who-line .to-ask { float: right; display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; padding: 0 4px; margin: -10px 0 -6px 8px; }
+.ack-ask { display: inline-flex; align-items: center; gap: 8px; }
+.ack-words { color: var(--accent); font-weight: 600; }
+/* Reactions: the row on hover (a long press on a phone), the quick set as a pill, the counts under the message. */
+.line { position: relative; }
+.msg.tools-open .tools { opacity: 1; position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
+.react-pill { position: absolute; bottom: 100%; z-index: 5; display: flex; gap: 2px; padding: 4px; border: 1px solid var(--rule); border-radius: 999px; background: var(--surface); box-shadow: 0 4px 14px rgb(0 0 0 / .14); }
+.mine .react-pill { right: 0; } .theirs .react-pill { left: 0; }
+.react-one { width: 44px; height: 44px; border: 0; border-radius: 50%; background: none; font-size: 1.35rem; line-height: 1; }
+.react-one:hover, .react-one:focus-visible { background: var(--rule); }
+.reactions { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 2px; }
+.mine .reactions { justify-content: flex-end; }
+.reaction { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 2px 10px; border: 1px solid var(--rule); border-radius: 999px; background: var(--surface); color: var(--text); font-size: .85rem; position: relative; }
+.reaction::after { content: ""; position: absolute; inset: -6px -2px; }
+.reaction.mine { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--surface)); }
+.reaction .emoji { font-size: 1rem; }
+.reactors { list-style: none; margin: 0; padding: 0; } .reactors li { padding: 8px 2px; border-bottom: 1px solid var(--rule); }
+/* The full picker and the :shortcode: list. */
+.react-more { font-size: 1.4rem; color: var(--muted); }
+#emoji-search { width: 100%; min-height: 44px; margin: 4px 0 8px; }
+.emoji-group { margin: 12px 2px 4px; font-size: .85rem; color: var(--muted); }
+.emoji-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 2px; }
+.emoji-one { height: 44px; border: 0; border-radius: 10px; background: none; font-size: 1.75rem; line-height: 1; }
+.emoji-one:hover, .emoji-one:focus-visible { background: var(--rule); }
+.emoji-suggest { width: 100%; max-width: 640px; margin: 0 auto 6px; padding: 4px; list-style: none; border: 1px solid var(--rule); border-radius: 12px; background: var(--surface); box-shadow: 0 4px 14px rgb(0 0 0 / .14); }
+.emoji-suggest li { display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 10px; border-radius: 8px; overflow-wrap: anywhere; }
+.emoji-suggest li[aria-selected="true"] { background: var(--rule); }
+.emoji-suggest .emoji { font-size: 1.3rem; } .emoji-suggest small { color: var(--muted); }
+/* Files: what waits to be sent, and what a message carries. */
+.files-row { list-style: none; margin: 0 auto 8px; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; width: 100%; max-width: 640px; }
+.file-wait { position: relative; display: flex; align-items: center; gap: 6px; min-height: 56px; border: 1px solid var(--muted); border-radius: 12px; padding: 0 0 0 0; overflow: hidden; }
+.file-wait img { display: block; width: 56px; height: 56px; object-fit: cover; }
+.file-wait.pdf { padding-left: 12px; max-width: 100%; }
+.file-doc-name { overflow-wrap: anywhere; font-size: .9rem; }
+.file-off { min-width: 44px; min-height: 44px; border: 0; background: transparent; font-size: 1.4rem; line-height: 1; color: var(--text); }
+.file-wait.photo .file-off { position: absolute; top: 0; right: 0; min-width: 32px; min-height: 32px; width: 32px; height: 32px; padding: 0; border-radius: 0 0 0 10px; background: var(--surface); }
+.files-note { margin: 0 auto 8px; width: 100%; max-width: 640px; color: var(--danger); font-size: .9rem; }
+.attach { background: transparent; color: var(--text); border: 1px solid var(--muted); }
+.file-link { display: block; margin-bottom: 6px; }
+.file-photo { display: block; max-width: 100%; height: auto; max-height: 360px; border-radius: 12px; }
+.file-doc { display: block; margin-bottom: 6px; padding: 10px 12px; border: 1px solid var(--muted); border-radius: 12px; overflow-wrap: anywhere; min-height: 44px; }
+/* However the composer scrolls at large text, the box and Send, or Speak, stay in view at its bottom. */
+.composer > #compose-row, .composer > #say { position: sticky; bottom: 0; background: var(--surface); z-index: 1; }

@@ -8,22 +8,6 @@
       "owner": "human:founder",
       "kpis": [
         {
-          "id": "decisions_waiting",
-          "name": "Decisions raised in GitHub for the founder",
-          "unit": "count",
-          "source": "github",
-          "better": "lower",
-          "target": 0
-        },
-        {
-          "id": "decision_oldest_hours",
-          "name": "Oldest decision raised in GitHub",
-          "unit": "hours",
-          "source": "github",
-          "better": "lower",
-          "target": 24
-        },
-        {
           "id": "founder_minutes",
           "name": "Founder management time per week",
           "unit": "minutes",

@@ -1,5 +1,5 @@
 // Mission Control builder. Writes the list (index.html), Records, and their one stylesheet and script.
-//   node tools/build.mjs --snapshot SNAPSHOT.json --directory DIRECTORY.json --out DIR [--now ISO]
+//   node tools/build.mjs --snapshot SNAPSHOT.json --directory DIRECTORY.json --out DIR [--now ISO] [--health DIR]
 // Read-only except the cards, whose answer buttons post to /api/answers (same origin, behind the site gate).
 // No external requests. Message bodies never appear. The look is chat's: chat/lib/look.css and theme.js, served beside this.
 import { createHash } from 'node:crypto';
@@ -13,6 +13,7 @@ import { indexPage, recordsPage } from './page.mjs';
 import { answerClient } from './answers-client.mjs';
 import { calmClient } from './calm-client.mjs';
 import { pageClient } from './page-client.mjs';
+import { readHealth } from './health.mjs';
 export { applyBndp, idleByOwner, IDLE_GRACE_MS } from './records.mjs';
 
 const ANSWER_JS = `(${answerClient})({document:document,fetch:function(u,o){return fetch(u,o)},setTimeout:function(f,n){return setTimeout(f,n)},clearTimeout:function(t){clearTimeout(t)},now:function(){return Date.now()},crypto:crypto,storage:{getItem:function(k){return sessionStorage.getItem(k)},setItem:function(k,v){sessionStorage.setItem(k,v)},removeItem:function(k){sessionStorage.removeItem(k)}},onShow:function(f){addEventListener('pageshow',f)},AbortController:AbortController,navigator:navigator});`;
@@ -42,6 +43,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (arg('roadmap')) { try { model.roadmap = JSON.parse(readFileSync(arg('roadmap'), 'utf8')); } catch { model.roadmap = { views: {}, exceptions: [{ level: 'action', kind: 'source_unreadable', id: 'roadmap' }] }; } }
   if (arg('commitments')) { try { model.commitments = JSON.parse(readFileSync(arg('commitments'), 'utf8')); } catch { model.commitments = { from: model.now, to: model.now, items: [], exceptions: [{ level: 'action', kind: 'source_unreadable', detail: 'commitments file could not be read', responsibility_id: '-', acting_owner: '' }] }; } }
   if (arg('responsibilities')) { try { const r = JSON.parse(readFileSync(arg('responsibilities'), 'utf8')); const list = Array.isArray(r) ? r : r.responsibilities; model.schedule = new Map(list.map((x) => [x.id, x.rule])); model.plainTitles = new Map(list.filter((x) => typeof x.plain_title === 'string' && x.plain_title.trim()).map((x) => [x.id, x.plain_title])); model.titles = new Map(list.filter((x) => typeof (x.plain_title || x.title) === 'string').map((x) => [x.id, x.plain_title || x.title])); } catch { model.schedule = null; } }
+  // The machine's health folder (an ALERT line and readings.log); without it Problems says nothing about the machine.
+  if (arg('health')) model.health = readHealth(arg('health'));
   if (arg('asks')) { try { model.asks = JSON.parse(readFileSync(arg('asks'), 'utf8')); } catch { model.asks = null; } }
   build(model, arg('out'));
   console.log(JSON.stringify({ fresh: model.fresh, kpis: model.totals, attention: model.attention ? model.attention.length : null, agents: model.agents.length }));

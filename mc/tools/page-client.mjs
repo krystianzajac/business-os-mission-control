@@ -22,7 +22,7 @@ export function pageClient(env) {
       if (!was || !now || was.sent === now) return;
       if (was.news && !was.sent) just++;
       was.sent = now;
-      all('#waiting .row').filter(function (r) { return r.getAttribute('href') === '#' + v.id; }).forEach(function (r) {
+      all('#waiting .row').filter(function (r) { return r.getAttribute('href') === '#' + v.id && !(r.dataset && r.dataset.moved); }).forEach(function (r) {
         var line = r.querySelector('.row-preview'), b = r.querySelector('.btn');
         if (line) line.textContent = 'Sent: ' + now + '.';
         if (b) b.textContent = 'Open';

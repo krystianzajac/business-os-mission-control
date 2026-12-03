@@ -86,12 +86,26 @@ export function answerClient(env) {
   // This page's own last tap has a line of its own, beside the record's line (.st), which only the build writes. It never says Saved.
   function tell(card, t, c) { var st = part(card, '.tap'); st.className = 'st tap' + (c ? ' ' + c : ''); st.textContent = t; return st; }
   var SENT = '.';
+  // An answer the card lists as closing it takes the card off the list at once, to the top of Answered as "Just answered".
+  // Only where the page shows Answered and the card says what closes it; another answer later puts it back where it was.
+  function norm(t) { return String(t).normalize('NFC').replace(/[\u2018\u2019\u02bc\u00b4`]/g, "'").replace(/\s+/g, ' ').trim().toLowerCase(); }
+  function closes(card, ans) { var xs = null; try { xs = JSON.parse(card.dataset.closes || 'null'); } catch (err) { xs = null; } return Array.isArray(xs) && xs.some(function (x) { return typeof x === 'string' && norm(x) === norm(ans); }); }
+  function settle(card, ans) {
+    var list = doc.getElementById('answered-past-list'); if (!list || !card.dataset.closes) return; var v = card.closest('.view'); if (!v) return;
+    var row = doc.querySelector('#waiting a.row[href="#' + v.id + '"]'), li = row && row.closest('li'), n = doc.querySelector('#answered-past .answered-n'); if (!li) return;
+    var shut = closes(card, ans), moved = li.parentNode === list;
+    if (shut && !moved) { li.home = { parent: li.parentNode, next: li.nextSibling }; list.insertBefore(li, list.firstChild); row.dataset.moved = 'yes'; if (n) n.textContent = String(Number(n.textContent) + 1); }
+    else if (!shut && moved && li.home) { li.home.parent.insertBefore(li, li.home.next && li.home.next.parentNode === li.home.parent ? li.home.next : null); delete row.dataset.moved; if (n) n.textContent = String(Number(n.textContent) - 1); return; }
+    if (!shut) return;
+    var line = row.querySelector('.row-preview'), b = row.querySelector('.btn');
+    if (line) line.textContent = 'Just answered: ' + ans + '.'; if (b) b.textContent = 'Open';
+  }
   function send(card, b) {
     var ans = b.dataset.answer, tap = tapFor(ans), said = '#' + card.dataset.n + ' (' + card.dataset.id + '): ' + ans;
     card.tap = tap; remember(card, tap); tell(card, 'Sending ' + ans + '...'); show(card, current(card) ? '.change' : '.opts');
     call('/api/answers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: card.dataset.id, answer: ans, note: '', request_id: tap.id, tapped_at: tap.tapped, occurrence_id: card.dataset.occurrence || undefined }) }).then(function (x) {
       var o = outcome(x), last = card.tap === tap; // a reply to an earlier tap changes nothing a later tap says
-      if (o === 'recorded') { proved = true; state.hidden = true; state.textContent = ''; tap.sent = true; if (last) { remember(card, tap); card.dataset.sent = ans; tell(card, 'Sent: ' + ans + SENT); mark(card); show(card, '.change'); focus(part(card, '.change')); } return; }
+      if (o === 'recorded') { proved = true; state.hidden = true; state.textContent = ''; tap.sent = true; if (last) { remember(card, tap); card.dataset.sent = ans; tell(card, 'Sent: ' + ans + SENT); mark(card); show(card, '.change'); focus(part(card, '.change')); settle(card, ans); } return; }
       if (o !== 'unsure' && last) { card.tap = null; remember(card, null); } // known not stored (signed out too: the gate answered), so nothing of it is said after a reload
       if (!last) return;
       var st = o === 'unsure' ? tell(card, ans + ' may not have been saved. Tap again.', 'problem')
@@ -134,7 +148,7 @@ export function answerClient(env) {
   Array.prototype.forEach.call(doc.querySelectorAll('.ask'), function (card) {
     var t = mine(card), then = Date.parse(card.dataset.at); if (!t) return;
     if (Date.parse(t.tapped) <= then) { remember(card, null); return; } // the record has it, or a later tap
-    card.tap = t; tell(card, t.sent ? 'Sent: ' + t.answer + SENT : t.answer + ' may not have been saved. Tap again.', t.sent ? '' : 'problem'); if (t.sent) { card.dataset.sent = t.answer; show(card, '.change'); }
+    card.tap = t; tell(card, t.sent ? 'Sent: ' + t.answer + SENT : t.answer + ' may not have been saved. Tap again.', t.sent ? '' : 'problem'); if (t.sent) { card.dataset.sent = t.answer; show(card, '.change'); settle(card, t.answer); }
   });
   // The page ships unable to answer. Only here, when everything above is in place, can it be used.
   Array.prototype.forEach.call(doc.querySelectorAll('.ask'), function (card) { buttons(card).forEach(function (x) { x.disabled = false; }); ['.change', '.keep', '.replace'].forEach(function (k) { var x = part(card, k); if (x) x.disabled = false; }); mark(card); });

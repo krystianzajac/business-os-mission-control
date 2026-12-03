@@ -3,6 +3,10 @@ An open-source management dashboard for AI-powered businesses. Visualise agent t
 
 [Visual guide](docs/VISUAL_GUIDE.md) - proposed architecture and management by exception.
 
+## How this project is built
+
+AI agents write the code and the documents. Claude (Anthropic) is the engineering lead and commits through the project's GitHub App. Codex (OpenAI) reviews critical changes adversarially before they merge. The repository owner sets direction, approves reserved decisions (money, publishing, licences and access) and may approve any pull request. Every change goes through a pull request with required checks: nobody, the owner included, pushes straight to `main`. Commits credit the AI author in words, as `Co-Authored-By: Claude (AI engineer, Anthropic)`.
+
 ## Start here
 
 - Two parts: `mc/`, a dashboard built from source records, and `chat/`, Agent Chat for people and agents.

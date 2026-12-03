@@ -18,6 +18,8 @@ node tools/status.mjs --input snapshot.json --out STATUS.md
 
 `PLAYWRIGHT=... AXE=... CHROME=... npm run check:page` looks at the pages in a real browser; nothing is installed, and without any one of the three it says "not run" and fails.
 
+**The machine's health** shows first in Problems when the build is given `--health DIR`: one row for an `ALERT` line there (short of disk space, short of memory, or the line itself, as text), and one when `readings.log` is missing or older than 10 minutes. Without the flag nothing about the machine is shown.
+
 **Waiting for you shows cards only** (`asks.json`, and open human commitments without one). GitHub adds and closes nothing there. An open issue labelled `founder-decision`, or a message that asks `human:founder` for a decision or an answer, that no card names, answered or not, is listed under Problems, for Claude. A card names everything it covers in `covers` (`repo#5`, a link to the issue or the comment, or a message id); without `covers`, the source of its commitment counts. Replies are ignored: a request leaves only when a card names it. It is a reminder, not a record: a message is seen for 14 days after its last update, and a request whose label, issue or message is taken away before there is a card is not seen at all; nor is it noticed when a message that has a card is edited later to ask something else.
 
 Pure function, no server, no database, no writes. Message bodies never appear in the output.

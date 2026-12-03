@@ -5,6 +5,7 @@ import { parseDue, londonDay, shortDay, byUrgency } from './dates.mjs';
 import { href } from './status.mjs';
 import { next, founderAction, turn } from './fields.mjs';
 import { whole } from './html.mjs';
+import { healthRows } from './health.mjs';
 
 const obj = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 const list = (x) => (Array.isArray(x) ? x.filter(obj) : []);
@@ -88,6 +89,8 @@ export function problemView(model) {
   for (const [o, n] of Object.entries(left.byOwner)) if (!o.startsWith('human:')) rows.push({ ...bare, title: n === 1 ? 'One piece of work has not started' : `${n} pieces of work have not started`, what: 'It is ready, and nothing is named as stopping it.', owner: o === 'no owner' ? null : who(model, o) });
   const unknown = [...(hasReady(c) ? [] : ['We could not read which work is ready.']), ...(idle.unknown ? [`${idle.unknown === 1 ? 'One thing' : `${idle.unknown} things`} we promised cannot be placed: no start time we can read.`] : []), ...(p.unknown ? [`${p.unknown === 1 ? 'One number is' : `${p.unknown} numbers are`} not known. A problem may be hidden there.`] : [])];
   const doubt = problemDoubts(model); rows.sort((a, b) => worst(a) - worst(b) || worse(a) - worse(b));
+  // Trouble on the machine the agents work on comes first: work fails after it.
+  rows.unshift(...healthRows(model));
   return { rows, unknown, doubt, unsure: doubt.length + unknown.length > 0 };
 }
 

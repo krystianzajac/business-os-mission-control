@@ -131,7 +131,7 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .conv-head { border-bottom: 1px solid var(--line); background: var(--surface); }
 .who { flex: 1; min-width: 0; }
 .who-name { margin: 0; font-size: 1.05rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.bubble { padding: 8px 12px 6px; border-radius: var(--radius); background: var(--theirs); color: var(--theirs-text); border: 1px solid var(--line); overflow-wrap: anywhere; user-select: text; -webkit-touch-callout: none; }
+.bubble { padding: 8px 12px 6px; border-radius: var(--radius); background: var(--theirs); color: var(--theirs-text); border: 1px solid var(--line); overflow-wrap: anywhere; -webkit-touch-callout: none; touch-action: manipulation; }
 .bubble p { margin: 0 0 6px; }
 .bubble pre { margin: 4px 0 8px; padding: 8px 10px; border-radius: 10px; background: var(--soft); overflow-x: auto; font-size: .85rem; }
 .avatar::before { content: attr(data-initials); }

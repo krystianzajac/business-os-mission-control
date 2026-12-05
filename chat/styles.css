@@ -97,7 +97,7 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .msg.flash .bubble { outline: 3px solid var(--focus); }
 .sender { display: block; padding: 0; border: 0; background: none; text-align: left; font-size: .8rem; font-weight: 600; color: var(--muted); margin: 6px 12px 2px; }
 .note { font-size: .78rem; color: var(--warn); background: var(--warn-bg); border-radius: 8px; padding: 2px 8px; margin: 2px 6px 4px; }
-.bubble { padding: 8px 12px 6px; border-radius: var(--radius); background: var(--theirs); color: var(--theirs-text); border: 1px solid var(--rule); overflow-wrap: anywhere; user-select: text; -webkit-touch-callout: none; }
+.bubble { padding: 8px 12px 6px; border-radius: var(--radius); background: var(--theirs); color: var(--theirs-text); border: 1px solid var(--rule); overflow-wrap: anywhere; -webkit-touch-callout: none; touch-action: manipulation; }
 .mine .bubble { background: var(--mine); color: var(--mine-text); border-color: transparent; border-bottom-right-radius: 6px; }
 .theirs .bubble { border-bottom-left-radius: 6px; }
 .bubble p { margin: 0 0 6px; }
@@ -340,9 +340,6 @@ button.agent-opt { width: 100%; border: 0; background: none; text-align: left; }
 .ack-words { color: var(--accent); font-weight: 600; }
 /* Reactions: the row on hover (a long press on a phone), the quick set as a pill, the counts under the message. */
 .line { position: relative; }
-.msg.tools-open .tools { opacity: 1; position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
-.react-pill { position: absolute; bottom: 100%; z-index: 5; display: flex; gap: 2px; padding: 4px; border: 1px solid var(--rule); border-radius: 999px; background: var(--surface); box-shadow: 0 4px 14px rgb(0 0 0 / .14); }
-.mine .react-pill { right: 0; } .theirs .react-pill { left: 0; }
 .react-one { width: 44px; height: 44px; border: 0; border-radius: 50%; background: none; font-size: 1.35rem; line-height: 1; }
 .react-one:hover, .react-one:focus-visible { background: var(--rule); }
 .reactions { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 2px; }
@@ -378,3 +375,20 @@ button.agent-opt { width: 100%; border: 0; background: none; text-align: left; }
 .file-doc { display: block; margin-bottom: 6px; padding: 10px 12px; border: 1px solid var(--muted); border-radius: 12px; overflow-wrap: anywhere; min-height: 44px; }
 /* However the composer scrolls at large text, the box and Send, or Speak, stay in view at its bottom. */
 .composer > #compose-row, .composer > #say { position: sticky; bottom: 0; background: var(--surface); z-index: 1; }
+/* A message's own menu (app.js openPress). On a phone a press never selects or calls up the phone's menu; "Select text" lets one message's
+   words be selected. Nothing moves in the page: the message is drawn again over the dimmed page, where it is and as wide as it is. */
+@media (hover: none) { .msg:not(.editing), .msg:not(.editing) .bubble { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; } }
+.msg .bubble.selectable { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+.msg:focus:not(:focus-visible) { outline: none; }
+dialog.press { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: transparent; overflow: hidden; color: var(--text); }
+dialog.press::backdrop { background: rgb(10 12 16 / 40%); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+.press-lift, .press-react, .press-menu { position: absolute; }
+.press-lift { overflow: hidden; border-radius: var(--radius); pointer-events: none; }
+.press-lift .bubble { width: 100%; height: 100%; }
+.press-react { display: flex; gap: 2px; padding: 4px; border: 1px solid var(--rule); border-radius: 999px; background: var(--surface); box-shadow: var(--shadow); }
+.press-react[hidden] { display: none; }
+.react-one[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.press-menu { list-style: none; margin: 0; padding: 6px; min-width: 210px; border-radius: 16px; background: var(--surface); box-shadow: var(--shadow); }
+.press-react, .press-menu { animation: press-in .14s ease-out; }
+@keyframes press-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .press-react, .press-menu { animation: none; } }

@@ -236,6 +236,16 @@ await live('the message menu by keyboard, and Select text', async (s, page) => {
   is('Select text: that message only', await sel(), ['The draft is ready.', ['m-1']]); await page.keyboard.press('Escape'); is('Escape ends it', await sel(), ['', []]);
   await page.locator('#m-2 .bubble').hover(); await page.locator('#m-2 .tools button').click(); await page.mouse.click(5, 5); await page.waitForSelector('#press:not([open])', { state: 'attached' }); is('a tap beside it closes it, focus to the button', await act(), await page.locator('#m-2 .tools button').getAttribute('aria-label'));
 }, { first: [['1', 'agent:gtm', 'The draft is ready.'], ['2', 'agent:gtm', 'The price changes on Monday.']] });
+// Two fingers: a second one coming and going never ends the guard of the press; 350 ms after the pressing finger is up, a tap is a tap.
+await live('a second finger never ends the guard of a long press', async (s, page) => { await s.open(); const b = page.locator('#m-1 .bubble'); const box = await b.boundingBox(); const at = { pointerType: 'touch', pointerId: 1, isPrimary: true, clientX: box.x + 20, clientY: box.y + 10 }; const two = { ...at, pointerId: 2, isPrimary: false, clientX: 300, clientY: 600 };
+  await b.dispatchEvent('pointerdown', at); await page.waitForTimeout(450); await page.waitForSelector('#press[open]');
+  const reply = () => page.evaluate(() => document.querySelector('#press-menu [data-act="reply"]')?.click());
+  await page.evaluate(([x]) => document.body.dispatchEvent(new PointerEvent('pointerdown', { ...x, bubbles: true })), [two]); await page.evaluate(([x]) => document.body.dispatchEvent(new PointerEvent('pointerup', { ...x, bubbles: true })), [two]);
+  await page.evaluate(([x]) => document.body.dispatchEvent(new PointerEvent('pointerdown', { ...x, bubbles: true })), [two]);
+  await b.dispatchEvent('pointerup', at); await reply(); await page.evaluate(([x]) => document.body.dispatchEvent(new PointerEvent('pointerup', { ...x, bubbles: true })), [two]); await reply();
+  is('right after the lift, with a second finger', [await page.locator('#press[open]').count(), await page.locator('#reply-bar').isVisible()], [1, false]);
+  await page.waitForTimeout(400); await reply(); await page.waitForSelector('#reply-bar:not([hidden])'); is('after the guard, Reply works', [await page.locator('#press[open]').count(), await page.locator('#reply-bar').isVisible()], [0, true]);
+}, { touch: true, first: [['1', 'agent:gtm', 'The draft is ready.'], ['2', 'agent:gtm', 'The price changes on Monday.']] });
 // A look at the chat that began before "Select text" and ends during it leaves the selection; what it brought is drawn when the selection ends.
 await live('a slow look never clears a selection, and the page is drawn again when it ends', async (s, page) => { await page.setViewportSize({ width: 1280, height: 800 }); await s.open();
   let go; s.hold = new Promise((ok) => { go = ok; }); await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await page.waitForTimeout(80);

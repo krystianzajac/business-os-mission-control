@@ -10,9 +10,11 @@ export function createPress({ root, now, setTimeout: later, clearTimeout: stop }
   let held = null; // the finger of a press that opened something, until it is lifted
   let until = -Infinity; // clicks before this belong to that press
   const cancel = () => { if (cur) { stop(cur.timer); cur = null; } };
-  const lift = (e) => { if (held !== null && (e.pointerId === undefined || e.pointerId === held)) { held = null; until = now() + GUARD_MS; } };
+  // The guard is the press's: other fingers coming and going never end it. Only that finger's own lift does, or a touch that ends with no
+  // finger left on the screen; a new primary finger means its lift was lost (a primary pointer starts only when no other touch is down).
+  const lift = (e) => { if (held !== null && (e.type.startsWith('touch') ? !e.touches?.length : e.pointerId === held)) { held = null; until = now() + GUARD_MS; } };
   for (const t of ['pointerup', 'pointercancel', 'touchend', 'touchcancel']) root.addEventListener(t, lift, true);
-  root.addEventListener('pointerdown', (e) => { if (held !== null && e.pointerId !== held) held = null; }, true); // a new finger: the old one is up
+  root.addEventListener('pointerdown', (e) => { if (held !== null && e.pointerId !== held && e.isPrimary !== false) held = null; }, true);
   root.addEventListener('click', (e) => { if (held !== null || now() < until) { e.preventDefault(); e.stopImmediatePropagation(); } }, true); // the deadline stands: a second click is no more the person's than the first
   root.addEventListener('scroll', cancel, { capture: true, passive: true });
   return {

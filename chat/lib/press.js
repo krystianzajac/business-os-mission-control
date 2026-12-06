@@ -8,13 +8,15 @@ export const HOLD_MS = 400; export const SLOP_PX = 10; export const GUARD_MS = 3
 export function createPress({ root, now, setTimeout: later, clearTimeout: stop }) {
   let cur = null; // the press being held: { x, y, timer }
   let held = null; // the finger of a press that opened something, until it is lifted
+  let kind = null; // its pointer type: only a pointer of the same type can stand for a lost lift
   let until = -Infinity; // clicks before this belong to that press
   const cancel = () => { if (cur) { stop(cur.timer); cur = null; } };
   // The guard is the press's: other fingers coming and going never end it. Only that finger's own lift does, or a touch that ends with no
-  // finger left on the screen; a new primary finger means its lift was lost (a primary pointer starts only when no other touch is down).
+  // finger left on the screen; a new primary finger of the same type means its lift was lost (a primary pointer starts only when no other
+// of its type is down). A mouse, or a pen, while a finger holds the press is somebody else's pointer: it ends and replaces nothing.
   const lift = (e) => { if (held !== null && (e.type.startsWith('touch') ? !e.touches?.length : e.pointerId === held)) { held = null; until = now() + GUARD_MS; } };
   for (const t of ['pointerup', 'pointercancel', 'touchend', 'touchcancel']) root.addEventListener(t, lift, true);
-  root.addEventListener('pointerdown', (e) => { if (held !== null && e.pointerId !== held && e.isPrimary !== false) held = null; }, true);
+  root.addEventListener('pointerdown', (e) => { if (held !== null && e.pointerId !== held && e.isPrimary !== false && e.pointerType === kind) held = null; }, true);
   root.addEventListener('click', (e) => { if (held !== null || now() < until) { e.preventDefault(); e.stopImmediatePropagation(); } }, true); // the deadline stands: a second click is no more the person's than the first
   root.addEventListener('scroll', cancel, { capture: true, passive: true });
   return {
@@ -24,8 +26,8 @@ export function createPress({ root, now, setTimeout: later, clearTimeout: stop }
     attach(el, open, skip = () => false) {
       el.addEventListener('pointerdown', (e) => {
         if (e.pointerType === 'mouse' || e.isPrimary === false || skip(e)) return;
-        cancel(); const id = e.pointerId;
-        cur = { x: e.clientX, y: e.clientY, timer: later(() => { cur = null; held = id; open(); }, HOLD_MS) };
+        cancel(); const id = e.pointerId; const type = e.pointerType;
+        cur = { x: e.clientX, y: e.clientY, timer: later(() => { cur = null; held = id; kind = type; open(); }, HOLD_MS) };
       });
       el.addEventListener('pointermove', (e) => { if (cur && Math.hypot(e.clientX - cur.x, e.clientY - cur.y) > SLOP_PX) cancel(); });
       el.addEventListener('pointerup', cancel); el.addEventListener('pointercancel', cancel);

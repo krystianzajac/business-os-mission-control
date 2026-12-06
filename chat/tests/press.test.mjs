@@ -49,6 +49,13 @@ test('other fingers never end the guard: it stands until 350 ms after the pressi
   s.pass(2); assert.equal(s.fire('click', {}, s.under).reached, false, 'Reply, 2 ms after the lift'); s.fire('pointerup', { pointerId: 3, isPrimary: false }, other); s.fire('touchend', { pointerId: undefined, touches: [] }, other);
   s.pass(GUARD_MS - 3); assert.equal(s.fire('click', {}, s.under).reached, false, 'at 349 ms, the other finger up meanwhile'); s.pass(1); assert.equal(s.fire('click', {}, s.under).reached, true, 'at 350 ms'); assert.equal(s.o.taps, 1);
 });
+test('a pointer of another type never ends or replaces the press: a mouse click while the finger is down, or just after, does nothing', () => {
+  const s = stage(); s.fire('pointerdown'); s.pass(HOLD_MS); const mouse = { pointerType: 'mouse', pointerId: 9, isPrimary: true };
+  s.fire('pointerdown', mouse, s.under); s.fire('pointerup', mouse, s.under); assert.equal(s.P.quiet(), true, 'the finger is still down'); assert.equal(s.fire('click', mouse, s.under).reached, false, 'Reply by mouse, the finger down');
+  s.fire('pointerdown', { pointerType: 'pen', pointerId: 4, isPrimary: true }, s.under); assert.equal(s.P.quiet(), true, 'a pen neither');
+  s.pass(1000); s.fire('pointerup'); s.pass(2); s.fire('pointerdown', mouse, s.under); s.fire('pointerup', mouse, s.under); assert.equal(s.fire('click', mouse, s.under).reached, false, 'by mouse 2 ms after the lift');
+  s.pass(GUARD_MS - 3); assert.equal(s.fire('click', mouse, s.under).reached, false, 'at 349 ms'); s.pass(1); assert.equal(s.fire('click', mouse, s.under).reached, true, 'at 350 ms'); assert.equal(s.o.taps, 1);
+});
 test('a lost lift does not leave the menu dead: a new primary finger means the old one is up', () => { const s = stage(); s.fire('pointerdown'); s.pass(HOLD_MS); s.fire('pointerdown', { pointerId: 7 }, new EventTarget()); assert.equal(s.P.quiet(), false); assert.equal(s.fire('click', {}, s.under).reached, true); });
 test('a mouse never long-presses, nor a second finger; a message in “Select text” is left to the browser and its own menu', () => {
   for (const more of [{ pointerType: 'mouse' }, { isPrimary: false }]) { const s = stage(); s.fire('pointerdown', more); s.pass(HOLD_MS); assert.equal(s.o.opened, 0, JSON.stringify(more)); assert.equal(s.fire('contextmenu', { pointerType: 'mouse' }).prevented, false); }

@@ -246,6 +246,14 @@ await live('a second finger never ends the guard of a long press', async (s, pag
   is('right after the lift, with a second finger', [await page.locator('#press[open]').count(), await page.locator('#reply-bar').isVisible()], [1, false]);
   await page.waitForTimeout(400); await reply(); await page.waitForSelector('#reply-bar:not([hidden])'); is('after the guard, Reply works', [await page.locator('#press[open]').count(), await page.locator('#reply-bar').isVisible()], [0, true]);
 }, { touch: true, first: [['1', 'agent:gtm', 'The draft is ready.'], ['2', 'agent:gtm', 'The price changes on Monday.']] });
+// A mouse while a finger holds the press is another pointer: it neither ends nor replaces the press, and its click waits for the guard too.
+await live('a mouse click never ends the guard of a long press', async (s, page) => { await s.open(); const b = page.locator('#m-1 .bubble'); const box = await b.boundingBox(); const at = { pointerType: 'touch', pointerId: 1, isPrimary: true, clientX: box.x + 20, clientY: box.y + 10 };
+  await b.dispatchEvent('pointerdown', at); await page.waitForTimeout(450); await page.waitForSelector('#press[open]');
+  const r = await page.locator('#press-menu [data-act="reply"]').boundingBox(); const reply = () => page.mouse.click(r.x + 20, r.y + r.height / 2); const state = async () => [await page.locator('#press[open]').count(), await page.locator('#reply-bar').isVisible()];
+  await reply(); is('by mouse, the finger still down', await state(), [1, false]);
+  await b.dispatchEvent('pointerup', at); await reply(); is('by mouse, right after the lift', await state(), [1, false]);
+  await page.waitForTimeout(400); await reply(); await page.waitForSelector('#reply-bar:not([hidden])'); is('after the guard, Reply by mouse works', await state(), [0, true]);
+}, { touch: true, first: [['1', 'agent:gtm', 'The draft is ready.'], ['2', 'agent:gtm', 'The price changes on Monday.']] });
 // A look at the chat that began before "Select text" and ends during it leaves the selection; what it brought is drawn when the selection ends.
 await live('a slow look never clears a selection, and the page is drawn again when it ends', async (s, page) => { await page.setViewportSize({ width: 1280, height: 800 }); await s.open();
   let go; s.hold = new Promise((ok) => { go = ok; }); await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await page.waitForTimeout(80);

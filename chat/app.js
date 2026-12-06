@@ -4,6 +4,7 @@ import { buildEnvelope } from './lib/envelope.js';
 import { attribute, isActive, principalById, publicDirectory, shortId } from './lib/attribution.js';
 import { acknowledgements, overdue } from './lib/delivery.js';
 import { EMOJI, GROUPS, findEmoji, emojiOf } from './lib/emoji.js';
+import { createPress, place, nextIndex, SLOP_PX } from './lib/press.js';
 import { renderMarkdown, previewText } from './lib/markdown.js';
 import { avatarColour, avatarColours, initials, relativeTime, clockTime, dayLabel, dayTime, dayWord, fullDateTime } from './lib/format.js';
 import { viewerState } from './lib/viewer.js';
@@ -51,6 +52,8 @@ const ICONS = {
   bell: '<path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20h4"/>',
   archive: '<path d="M4 5h16v4H4zM5.5 9v10h13V9M10 13h4"/>',
   copy: '<rect x="8" y="8" width="11" height="11" rx="2"/><path d="M5 15V6a1 1 0 0 1 1-1h9"/>',
+  select: '<path d="M9 4.5h6M9 19.5h6M12 4.5v15"/>',
+  info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8h.01"/>',
   user: '<circle cx="12" cy="8.5" r="3.5"/><path d="M5 19.5a7 7 0 0 1 14 0"/>',
 };
 const icon = (name) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); s.innerHTML = ICONS[name]; return s; };
@@ -127,7 +130,7 @@ async function demoSource() {
 }
 
 // ---------- state ----------
-const S = { src: null, V: null, me: null, directory: null, conversations: [], current: null, messages: [], replyTo: null, events: [], people: [], to: new Map(), acks: new Map(), failed: [], acking: new Map(), drafts: new Map(), boxOf: null, groups: false, query: '', view: 'chats', actionFor: null, loadingConv: null, ctx: null };
+const S = { src: null, V: null, me: null, directory: null, conversations: [], current: null, messages: [], replyTo: null, events: [], people: [], to: new Map(), acks: new Map(), failed: [], acking: new Map(), drafts: new Map(), boxOf: null, groups: false, query: '', view: 'chats', actionFor: null, loadingConv: null, ctx: null, press: null, selecting: null };
 
 const VENDOR = { anthropic: 'Anthropic', openai: 'OpenAI', google: 'Google', other: '', human: '' };
 const WAKE = { EVENT: 'When a message arrives', SCHEDULED: 'On a schedule', SESSION: 'When someone starts it', HUMAN_ASSISTED: 'When someone starts it' };
@@ -170,13 +173,13 @@ function avatarBtn(ids) {
 let toastTimer;
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2600); }
 
-async function copy(text) {
+async function copy(text, failed = `Copy this ID: ${text}`) {
   try { await navigator.clipboard.writeText(text); toast('Copied'); return; } catch { /* fall back */ }
   const host = document.querySelector('dialog[open]') || document.body;
   const ta = h('textarea', { class: 'sr-only', readonly: true, 'aria-hidden': 'true' }); ta.value = text; host.append(ta); ta.select();
   let ok = false; try { ok = document.execCommand('copy'); } catch { ok = false; }
   ta.remove();
-  toast(ok ? 'Copied' : `Copy this ID: ${text}`);
+  toast(ok ? 'Copied' : failed);
 }
 
 // ---------- home ----------
@@ -457,7 +460,7 @@ function filesEl(m) {
 }
 function messageEl(m, { mine, group, byId, above, now, head }) {
   const a = m.attribution;
-  const bubble = h('div', { class: 'bubble' });
+  const bubble = h('div', { class: `bubble${S.selecting === m.id ? ' selectable' : ''}` });
   const target = m.in_reply_to && byId.get(m.in_reply_to);
   if (target && target.kind !== 'system' && target !== above && target.body) bubble.append(h('button', { class: `quote${marked(target) ? ' whole' : ''}`, type: 'button', title: 'Show the original message', onclick: () => flash(target.id) },
     h('span', { class: 'sr-only', text: 'In reply to ' }), h('strong', { text: quoted(target) }), h('span', { text: previewText(target.body, 120) })));
@@ -469,13 +472,13 @@ function messageEl(m, { mine, group, byId, above, now, head }) {
   const owed = S.late?.get(m.id); const late = owed ? lateText(owed.due, owed.action) : '';
 
   if (m.earlier) bubble.prepend(h('p', { class: 'earlier', text: 'A reply to an earlier message' }));
-  const li = h('li', { class: `msg ${mine ? 'mine' : 'theirs'}${isGroup(S.current) ? ' in-group' : ''}${head ? ' head' : ''}`, id: `m-${m.id}`, 'data-id': m.id });
+  const li = h('li', { class: `msg ${mine ? 'mine' : 'theirs'}${isGroup(S.current) ? ' in-group' : ''}${head ? ' head' : ''}`, id: `m-${m.id}`, 'data-id': m.id, tabindex: '-1' });
   if (!mine && head && isGroup(S.current)) li.append(h('span', { class: 'face' }, avatar(m.author, 36)));
   if (!mine && (head || !group) && (group || !a.verified || m.author !== agentsOf(S.current)[0])) li.append(h('button', { type: 'button', class: 'sender', onclick: () => openProfile([m.author]) }, h('span', { text: a.verified ? nameOf(m.author) : a.name }), group ? kindEl(m.author) : null, a.verified ? tagEl(m.author) : null));
   if (!mine && a.note) li.append(h('span', { class: 'note', text: a.note }));
-  // On a laptop the row shows on hover, on a phone after a long press: react, reply, and the message's options. Nothing otherwise.
-  const at = clockTime(m.created_at); const ackLike = m.envelope?.type === 'ACK';
-  const tools = h('div', { class: 'tools' }, ...(S.current.past || ackLike ? [] : [h('button', { type: 'button', class: 'react-open', 'aria-label': `React to the message at ${at}`, 'aria-expanded': 'false', title: 'React', onclick: (e) => { e.stopPropagation(); openPill(li, m, e.currentTarget); } }, icon('smile')), h('button', { type: 'button', 'aria-label': `Reply to the message at ${at}`, title: 'Reply', onclick: () => startReply(m) }, icon('reply'))]), h('button', { type: 'button', 'aria-label': `Options for message at ${at}`, title: 'Options', onclick: () => openActions(m) }, icon('more')));
+  // One button, shown on hover and on focus (on a phone, to a screen reader): it opens the same menu as a long press.
+  const at = clockTime(m.created_at);
+  const tools = h('div', { class: 'tools' }, h('button', { type: 'button', 'aria-label': `Options for the message at ${at}`, 'aria-haspopup': 'menu', title: 'Options', onclick: (e) => openPress(m, e.currentTarget) }, icon('more')));
   li.append(h('div', { class: 'line' }, bubble, tools));
   m.reactions = Array.isArray(m.reactions) ? m.reactions.filter((r) => typeof r?.emoji === 'string' && Array.isArray(r.who) && r.who.length && r.who.every((w) => typeof w === 'string')) : []; if (m.reactions.length) li.append(reactionsEl(m));
   if (late) li.append(h('span', { class: 'late', text: late }));
@@ -526,37 +529,72 @@ function flash(id) {
   el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1400);
 }
 
-// Long-press opens message actions (with the exact time); swipe right replies. Touch and pen only.
+// A long press (touch or pen) opens the message's menu; a swipe to the right replies. A message in "Select text" is left to the browser.
 function bubbleGestures(li, bubble, m) {
-  let start = null; let timer = null;
-  bubble.addEventListener('pointerdown', (e) => {
-    if (e.pointerType === 'mouse') return;
-    start = { x: e.clientX, y: e.clientY };
-    timer = setTimeout(() => { start = null; showTools(li); }, 450);
-  });
+  const free = () => bubble.classList.contains('selectable');
+  PRESS.attach(bubble, () => openPress(m), free);
+  let start = null;
+  bubble.addEventListener('pointerdown', (e) => { start = e.pointerType === 'mouse' || free() ? null : { x: e.clientX, y: e.clientY }; });
   bubble.addEventListener('pointermove', (e) => {
-    if (!start) return;
+    if (!start || PRESS.quiet()) return;
     const dx = e.clientX - start.x; const dy = Math.abs(e.clientY - start.y);
-    if (Math.abs(dx) > 8 || dy > 8) clearTimeout(timer);
-    if (dy < 30 && dx > 0) li.style.transform = `translateX(${Math.min(dx, 80)}px)`;
+    li.style.transform = dy < 30 && dx > SLOP_PX ? `translateX(${Math.min(dx, 80)}px)` : ''; // nothing moves before the press could be a swipe
     if (dx > 64 && dy < 30) { start = null; li.style.transform = ''; startReply(m); }
   });
-  const end = () => { clearTimeout(timer); start = null; li.style.transform = ''; };
+  const end = () => { start = null; li.style.transform = ''; };
   bubble.addEventListener('pointerup', end);
   bubble.addEventListener('pointercancel', end);
-  bubble.addEventListener('contextmenu', (e) => { if (matchMedia('(hover: none)').matches) { e.preventDefault(); openActions(m); } });
 }
 
 // Reactions. Information only: never a confirmation or an answer; the asked thumb is the confirmation.
 const QUICK = ['👍', '❤️', '👎', '😂', '🎉'];
-function showTools(li) { document.querySelectorAll('.msg.tools-open').forEach((x) => x !== li && x.classList.remove('tools-open')); li.classList.add('tools-open'); li.querySelector('.tools button')?.focus(); }
-function closePill() { document.querySelectorAll('.react-pill').forEach((p) => { p.closest('.msg')?.querySelector('.react-open')?.setAttribute('aria-expanded', 'false'); p.remove(); }); }
-function openPill(li, m, from) {
-  const was = li.querySelector('.react-pill'); closePill(); if (was) return;
-  const pill = h('div', { class: 'react-pill', role: 'group', 'aria-label': 'React with' }, ...QUICK.map((e) => h('button', { type: 'button', class: 'react-one', 'aria-label': `React with ${e}`, title: e, text: e, onclick: () => { closePill(); reactTo(m, e, !mineIn(m, e)); from.focus(); } })), h('button', { type: 'button', class: 'react-one react-more', 'aria-label': 'More emoji', title: 'More emoji', onclick: () => { closePill(); openPicker(m, from); } }, h('span', { 'aria-hidden': 'true', text: '+' })));
-  pill.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); closePill(); from.focus(); } });
-  from.setAttribute('aria-expanded', 'true'); li.querySelector('.line').append(pill); pill.querySelector('button').focus();
+// A message's own menu, over the page dimmed: the message stays where it is and as it is, the reactions above it, the menu below.
+// Opened by a long press or by the Options button. Its controls do nothing until the pressing finger is up (lib/press.js).
+const PRESS = createPress({ root: document, now: () => performance.now(), setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout: (t) => clearTimeout(t) });
+const emojiName = (e) => EMOJI.find((x) => x.e === e)?.name || e;
+const px = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, `${Math.round(v)}px`]));
+function openPress(m, from = null) {
+  const li = document.getElementById(`m-${m.id}`); const bubble = li?.querySelector('.bubble');
+  if (!bubble || $('press').open) return;
+  endSelect();
+  const rect = bubble.getBoundingClientRect(); const mine = li.classList.contains('mine'); const can = !(S.current.past || m.envelope?.type === 'ACK');
+  const words = bubble.querySelector('.content')?.innerText.trim() || m.body || '';
+  const shown = bubble.cloneNode(true); shown.classList.remove('selectable'); for (const x of shown.querySelectorAll('[id]')) x.removeAttribute('id');
+  const lift = $('press-lift'); const bar = $('press-react'); const menu = $('press-menu');
+  lift.className = `press-lift ${mine ? 'mine' : 'theirs'}`; lift.replaceChildren(shown);
+  S.press = { m, from };
+  const pick = (fn, keep) => () => { if (PRESS.quiet()) return; closePress(keep); fn(); };
+  bar.hidden = !can;
+  bar.replaceChildren(...(can ? [...QUICK.map((e) => h('button', { type: 'button', class: 'react-one', 'aria-pressed': String(mineIn(m, e)), 'aria-label': `React with ${emojiName(e)}`, title: emojiName(e), text: e, onclick: pick(() => reactTo(m, e, !mineIn(m, e)), false) })),
+    h('button', { type: 'button', class: 'react-one react-more', 'aria-label': 'More emoji', title: 'More emoji', onclick: pick(() => openPicker(m, backTo({ m, from })), true) }, h('span', { 'aria-hidden': 'true', text: '+' }))] : []));
+  const item = (act, name, label, fn, keep) => h('li', { role: 'none' }, h('button', { type: 'button', role: 'menuitem', class: 'menu-btn', 'data-act': act, onclick: pick(fn, keep) }, icon(name), h('span', { text: label })));
+  menu.replaceChildren(...[can ? item('reply', 'reply', 'Reply', () => startReply(m), true) : null, item('copy', 'copy', 'Copy', () => copy(words, 'Not copied. Use Select text.'), false),
+    item('select', 'select', 'Select text', () => beginSelect(m), true), item('details', 'info', 'Details', () => openActions(m), true)].filter(Boolean));
+  for (const l of [bar, menu]) [...l.querySelectorAll('button')].forEach((b, i) => { b.tabIndex = i ? -1 : 0; });
+  for (const el of [lift, bar, menu]) Object.assign(el.style, { top: '0px', left: '0px' });
+  $('press').showModal();
+  const size = (el) => (el.hidden ? { w: 0, h: 0 } : { w: el.offsetWidth, h: el.offsetHeight });
+  const p = place({ rect, vw: innerWidth, vh: innerHeight, bar: size(bar), menu: size(menu), mine });
+  Object.assign(lift.style, px(p.lift)); Object.assign(bar.style, px(p.bar)); Object.assign(menu.style, px(p.menu));
+  menu.querySelector('button').focus({ preventScroll: true });
 }
+/** Where focus goes back to: the Options button it came from, or the message itself. */
+function backTo({ m, from }) { const li = document.getElementById(`m-${m.id}`); return (from?.isConnected ? from : from ? li?.querySelector('.tools button') : li) || null; }
+/** keep: the chosen action puts focus where it belongs (the box, a sheet, the words); otherwise it goes back to the message. */
+function closePress(keep) {
+  const p = S.press; if (!p) return;
+  S.press = null; if ($('press').open) $('press').close(); $('press-lift').replaceChildren(); later();
+  if (!keep) backTo(p)?.focus({ preventScroll: true });
+}
+/** "Select text": that message's words, and only its, can be selected as the phone selects; it ends with a tap elsewhere or Escape. */
+function beginSelect(m) {
+  const b = document.getElementById(`m-${m.id}`)?.querySelector('.bubble'); if (!b) return;
+  S.selecting = m.id; b.classList.add('selectable');
+  try { getSelection().selectAllChildren(b.querySelector('.content') || b); } catch { /* selected by hand */ }
+}
+function endSelect() { const id = S.selecting; if (!id) return; S.selecting = null; document.getElementById(`m-${id}`)?.querySelector('.bubble')?.classList.remove('selectable'); later(); }
+/** A look that came while the menu or a selection was open, taken again now that neither is (after the action chosen, which may start one). */
+function later() { if (!S.later) return; setTimeout(() => { if (S.later && !busy()) { S.later = false; refresh(); } }, 0); }
 /** The full picker: our own list, grouped as a phone groups it, with search over our names and shortcodes. */
 function openPicker(m, from) {
   const grid = (l) => h('div', { class: 'emoji-grid' }, ...l.map((x) => h('button', { type: 'button', class: 'emoji-one', 'aria-label': x.name, title: `${x.name} ${x.codes[0]}`, text: x.e, onclick: () => { $('profile').close(); reactTo(m, x.e, !mineIn(m, x.e)); from?.focus(); } })));
@@ -765,6 +803,7 @@ function stays() {
   return true;
 }
 async function route() {
+  closePress(true); endSelect();
   const hash = location.hash;
   const conv = hash.match(/^#\/c\/(.+)$/);
   const fresh = hash.match(/^#\/new\/(.+)$/);
@@ -778,12 +817,14 @@ async function route() {
   renderHome();
 }
 
+// A message's open menu or selection is never drawn over, whenever the look began: what it brought waits, and is fetched again when they end.
+const busy = () => !!(S.press || S.selecting);
 async function refresh() {
   if (document.visibilityState !== 'visible') return;
   try {
     const list = await S.src.conversations(); S.conversations = list;
     const id = S.current?.id;
-    if (id) { const d = await S.src.messages(id); if (S.current?.id === id && d.conversation.id === id) { const was = `${S.current.room} ${S.current.past}`; takeIn(d); if (was !== `${S.current.room} ${S.current.past}`) { if (S.current.past) VOICE.drop(); $('composer').hidden = !!S.current.past; $('gone').hidden = !S.current.past; renderConvHead(); } renderMessages('refresh'); } } // another chat may be open by now
+    if (id && busy()) S.later = true; else if (id) { const d = await S.src.messages(id); if (busy()) S.later = true; else if (S.current?.id === id && d.conversation.id === id) { const was = `${S.current.room} ${S.current.past}`; takeIn(d); if (was !== `${S.current.room} ${S.current.past}`) { if (S.current.past) VOICE.drop(); $('composer').hidden = !!S.current.past; $('gone').hidden = !S.current.past; renderConvHead(); } renderMessages('refresh'); } } // another chat may be open by now
     renderHome();
   } catch { /* transient; next poll retries */ }
 }
@@ -830,9 +871,11 @@ async function main() {
   $('act-reply').addEventListener('click', () => { $('actions').close(); if (S.actionFor) startReply(S.actionFor); });
   $('act-close').addEventListener('click', () => $('actions').close());
   for (const d of document.querySelectorAll('dialog')) d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
-  document.addEventListener('pointerdown', (e) => { if (!e.target.closest('.react-pill, .react-open')) closePill(); if (!e.target.closest('.msg.tools-open .tools')) document.querySelectorAll('.msg.tools-open').forEach((x) => x.classList.remove('tools-open')); });
+  $('press').addEventListener('close', () => { if (!$('press').open) closePress(false); }); // Escape, or a tap beside it; its event comes late, maybe after the next opening
+  for (const [id, keys] of [['press-react', ['ArrowLeft', 'ArrowRight']], ['press-menu', ['ArrowUp', 'ArrowDown']]]) $(id).addEventListener('keydown', (e) => { const l = [...$(id).querySelectorAll('button')]; const i = nextIndex(e.key, l.indexOf(document.activeElement), l.length, keys); if (i < 0) return; e.preventDefault(); l.forEach((b, k) => { b.tabIndex = k === i ? 0 : -1; }); l[i].focus(); });
+  document.addEventListener('pointerdown', (e) => { if (S.selecting && !e.target.closest?.('.bubble.selectable')) endSelect(); });
   document.addEventListener('pointerdown', (e) => { if (!e.target.closest('.row-wrap.revealed')) closeRevealed(); });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && VOICE.holds && !document.querySelector('dialog[open]')) return VOICE.escape(); if (e.key === 'Escape' && S.current && !document.querySelector('dialog[open]') && !wide()) location.hash = '#/'; });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.selecting && !document.querySelector('dialog[open]')) { endSelect(); getSelection()?.removeAllRanges(); return; } if (e.key === 'Escape' && VOICE.holds && !document.querySelector('dialog[open]')) return VOICE.escape(); if (e.key === 'Escape' && S.current && !document.querySelector('dialog[open]') && !wide()) location.hash = '#/'; });
   addEventListener('hashchange', route);
   if (!DEMO) setInterval(refresh, POLL_MS);
   document.addEventListener('visibilitychange', refresh);

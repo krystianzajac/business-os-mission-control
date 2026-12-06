@@ -254,6 +254,15 @@ await live('a mouse click never ends the guard of a long press', async (s, page)
   await b.dispatchEvent('pointerup', at); await reply(); is('by mouse, right after the lift', await state(), [1, false]);
   await page.waitForTimeout(400); await reply(); await page.waitForSelector('#reply-bar:not([hidden])'); is('after the guard, Reply by mouse works', await state(), [0, true]);
 }, { touch: true, first: [['1', 'agent:gtm', 'The draft is ready.'], ['2', 'agent:gtm', 'The price changes on Monday.']] });
+// A pen opens the menu, a finger taps Reply while the pen is still down, and again just after it lifts: neither is a choice; 350 ms after, it is.
+await live('a finger tap never acts while a pen holds a long press, nor just after', async (s, page) => { await s.open(); const b = page.locator('#m-1 .bubble'); const box = await b.boundingBox(); const pen = { pointerType: 'pen', pointerId: 3, isPrimary: true, clientX: box.x + 20, clientY: box.y + 10 };
+  await b.dispatchEvent('pointerdown', pen); await page.waitForTimeout(450); await page.waitForSelector('#press[open]');
+  const tap = () => page.evaluate(() => { const r = document.querySelector('#press-menu [data-act="reply"]'); const o = { pointerType: 'touch', pointerId: 11, isPrimary: true, bubbles: true }; r.dispatchEvent(new PointerEvent('pointerdown', o)); r.dispatchEvent(new PointerEvent('pointerup', o)); r.click(); });
+  const state = async () => [await page.locator('#press[open]').count(), await page.locator('#reply-bar').isVisible()];
+  await tap(); is('a finger on Reply, the pen down', await state(), [1, false]);
+  await b.dispatchEvent('pointerup', pen); await tap(); is('a finger on Reply, the pen just up', await state(), [1, false]);
+  await page.waitForTimeout(400); await tap(); await page.waitForSelector('#reply-bar:not([hidden])'); is('after the guard, Reply works', await state(), [0, true]);
+}, { touch: true, first: [['1', 'agent:gtm', 'The draft is ready.'], ['2', 'agent:gtm', 'The price changes on Monday.']] });
 // A look at the chat that began before "Select text" and ends during it leaves the selection; what it brought is drawn when the selection ends.
 await live('a slow look never clears a selection, and the page is drawn again when it ends', async (s, page) => { await page.setViewportSize({ width: 1280, height: 800 }); await s.open();
   let go; s.hold = new Promise((ok) => { go = ok; }); await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await page.waitForTimeout(80);

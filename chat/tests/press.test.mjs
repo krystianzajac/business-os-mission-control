@@ -42,21 +42,24 @@ test('a click while the finger is still down is swallowed too, and the phone’s
   const s = stage(); s.fire('pointerdown'); s.pass(HOLD_MS); assert.equal(s.fire('click', {}, s.under).reached, false); assert.equal(s.fire('contextmenu').prevented, true);
   const early = stage(); early.fire('pointerdown'); early.pass(100); assert.equal(early.fire('contextmenu').prevented, true);
 });
-test('other fingers never end the guard: it stands until 350 ms after the pressing finger is up, through overlapping touches', () => {
-  const s = stage(); s.fire('pointerdown'); s.pass(HOLD_MS); assert.equal(s.o.opened, 1); const other = new EventTarget();
-  s.fire('pointerdown', { pointerId: 2, isPrimary: false }, other); assert.equal(s.P.quiet(), true, 'a second finger comes'); s.fire('pointerup', { pointerId: 2, isPrimary: false }, other); s.fire('touchend', { pointerId: undefined, touches: [{}] }, other); assert.equal(s.P.quiet(), true, 'and goes, the first still down');
-  s.fire('pointerdown', { pointerId: 3, isPrimary: false }, other); s.pass(500); s.fire('pointerup'); s.fire('touchend', { pointerId: undefined, touches: [{}] }, other);
-  s.pass(2); assert.equal(s.fire('click', {}, s.under).reached, false, 'Reply, 2 ms after the lift'); s.fire('pointerup', { pointerId: 3, isPrimary: false }, other); s.fire('touchend', { pointerId: undefined, touches: [] }, other);
-  s.pass(GUARD_MS - 3); assert.equal(s.fire('click', {}, s.under).reached, false, 'at 349 ms, the other finger up meanwhile'); s.pass(1); assert.equal(s.fire('click', {}, s.under).reached, true, 'at 350 ms'); assert.equal(s.o.taps, 1);
+// Two pointers, any types, either one lifted first: nothing in the menu is the person's while either is down, nor until 350 ms after the last is up.
+const PAIRS = [['pen', 'touch'], ['touch', 'mouse'], ['touch', 'touch'], ['mouse', 'pen']];
+for (const [a, b] of PAIRS) for (const first of ['presser', 'other']) test(`${a} and ${b}, the ${first === 'presser' ? 'pressing' : 'other'} pointer up first: every click is swallowed while one is down and until 350 ms after the last is up`, () => {
+  const s = stage(); const other = new EventTarget(); const presser = a === 'mouse' ? 1 : 0; // a mouse never long-presses: the other one does
+  const P = [{ pointerType: a, pointerId: 1, isPrimary: true }, { pointerType: b, pointerId: 2, isPrimary: a !== b }]; const on = (i) => (i === presser ? s.el : other);
+  s.fire('pointerdown', P[0], on(0)); s.fire('pointerdown', P[1], on(1)); s.pass(HOLD_MS); assert.equal(s.o.opened, 1, 'opened');
+  for (const i of [0, 1]) assert.equal(s.fire('click', P[i], s.under).reached, false, `a ${P[i].pointerType} click, both down`);
+  const [one, two] = first === 'presser' ? [presser, 1 - presser] : [1 - presser, presser];
+  s.pass(100); s.fire('pointerup', P[one], on(one)); s.pass(2); assert.equal(s.fire('click', P[two], s.under).reached, false, 'Reply, 2 ms after one is up, the other down'); s.pass(1000); assert.equal(s.P.quiet(), true, 'however long the other stays');
+  s.fire('pointerup', P[two], on(two)); s.pass(GUARD_MS - 1); assert.equal(s.fire('click', P[two], s.under).reached, false, '349 ms after the last is up'); assert.equal(s.P.quiet(), true);
+  s.pass(1); assert.equal(s.P.quiet(), false); assert.equal(s.fire('click', P[two], s.under).reached, true, 'at 350 ms a tap is a tap'); assert.equal(s.o.taps, 1);
+  s.fire('pointerdown', P[0], other); s.fire('pointerup', P[0], other); assert.equal(s.fire('click', P[0], s.under).reached, true, 'and the next tap too, at once');
 });
-test('a pointer of another type never ends or replaces the press: a mouse click while the finger is down, or just after, does nothing', () => {
-  const s = stage(); s.fire('pointerdown'); s.pass(HOLD_MS); const mouse = { pointerType: 'mouse', pointerId: 9, isPrimary: true };
-  s.fire('pointerdown', mouse, s.under); s.fire('pointerup', mouse, s.under); assert.equal(s.P.quiet(), true, 'the finger is still down'); assert.equal(s.fire('click', mouse, s.under).reached, false, 'Reply by mouse, the finger down');
-  s.fire('pointerdown', { pointerType: 'pen', pointerId: 4, isPrimary: true }, s.under); assert.equal(s.P.quiet(), true, 'a pen neither');
-  s.pass(1000); s.fire('pointerup'); s.pass(2); s.fire('pointerdown', mouse, s.under); s.fire('pointerup', mouse, s.under); assert.equal(s.fire('click', mouse, s.under).reached, false, 'by mouse 2 ms after the lift');
-  s.pass(GUARD_MS - 3); assert.equal(s.fire('click', mouse, s.under).reached, false, 'at 349 ms'); s.pass(1); assert.equal(s.fire('click', mouse, s.under).reached, true, 'at 350 ms'); assert.equal(s.o.taps, 1);
+test('a lift that never came does not leave the menu dead: a new primary pointer of that type, or no finger left on the screen, means it is up', () => {
+  const s = stage(); s.fire('pointerdown'); s.pass(HOLD_MS); s.fire('pointerdown', { pointerId: 7 }, new EventTarget()); s.fire('pointerup', { pointerId: 7 }, new EventTarget()); s.pass(GUARD_MS); assert.equal(s.P.quiet(), false); assert.equal(s.fire('click', {}, s.under).reached, true);
+  const t = stage(); t.fire('pointerdown'); t.pass(HOLD_MS); t.fire('touchend', { pointerId: undefined, touches: [] }, new EventTarget()); t.pass(GUARD_MS); assert.equal(t.P.quiet(), false, 'touchend with no finger left');
+  const m = stage(); m.fire('pointerdown'); m.pass(HOLD_MS); m.fire('pointerdown', { pointerType: 'mouse', pointerId: 9 }, new EventTarget()); m.fire('pointerup', { pointerType: 'mouse', pointerId: 9 }, new EventTarget()); m.pass(5000); assert.equal(m.P.quiet(), true, 'a mouse is no sign that the finger is up');
 });
-test('a lost lift does not leave the menu dead: a new primary finger means the old one is up', () => { const s = stage(); s.fire('pointerdown'); s.pass(HOLD_MS); s.fire('pointerdown', { pointerId: 7 }, new EventTarget()); assert.equal(s.P.quiet(), false); assert.equal(s.fire('click', {}, s.under).reached, true); });
 test('a mouse never long-presses, nor a second finger; a message in “Select text” is left to the browser and its own menu', () => {
   for (const more of [{ pointerType: 'mouse' }, { isPrimary: false }]) { const s = stage(); s.fire('pointerdown', more); s.pass(HOLD_MS); assert.equal(s.o.opened, 0, JSON.stringify(more)); assert.equal(s.fire('contextmenu', { pointerType: 'mouse' }).prevented, false); }
   const s = stage(); s.o.skip = true; s.fire('pointerdown'); s.pass(HOLD_MS); assert.equal(s.o.opened, 0); assert.equal(s.fire('contextmenu').prevented, false, 'the phone selects as it does'); assert.equal(s.fire('click', {}, s.under).reached, true);

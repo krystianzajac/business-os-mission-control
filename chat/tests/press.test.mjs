@@ -32,7 +32,9 @@ test('the end of a long press is never also a tap: its click is swallowed wherev
   s.pass(2000); assert.equal(s.P.quiet(), true, 'still held, however long'); s.fire('pointermove', { clientX: 300 }); assert.equal(s.o.opened, 1);
   s.fire('pointerup'); assert.equal(s.P.quiet(), true, 'up, and the guard');
   s.pass(120); assert.deepEqual(s.fire('click', {}, s.under), { reached: false, prevented: true }); assert.equal(s.o.taps, 0, 'the menu item, or the backdrop, under the finger');
-  assert.deepEqual(s.fire('click', {}, s.under), { reached: true, prevented: false }, 'only that one click'); assert.equal(s.o.taps, 1);
+  s.pass(GUARD_MS - 121); assert.deepEqual(s.fire('click', {}, s.under), { reached: false, prevented: true }, 'a second click at 349 ms is swallowed too'); assert.equal(s.o.taps, 0);
+  s.pass(1); assert.deepEqual(s.fire('click', {}, s.under), { reached: true, prevented: false }, 'at 350 ms a tap is a tap'); assert.equal(s.o.taps, 1);
+  const two = stage(); two.fire('pointerdown'); two.pass(HOLD_MS); two.fire('pointerup'); two.pass(2); assert.equal(two.fire('click', {}, two.under).reached, false); assert.equal(two.fire('click', {}, two.under).reached, false, 'two clicks 2 ms after the lift: neither reaches Reply'); assert.equal(two.o.taps, 0);
   const late = stage(); late.fire('pointerdown'); late.pass(HOLD_MS); late.fire('pointerup'); late.pass(GUARD_MS - 1); assert.equal(late.P.quiet(), true); late.pass(1); assert.equal(late.P.quiet(), false); assert.equal(late.fire('click', {}, late.under).reached, true, 'a real tap after the guard counts');
   const touch = stage(); touch.fire('pointerdown'); touch.pass(HOLD_MS); touch.fire('touchend', { pointerId: undefined }); touch.pass(10); assert.equal(touch.fire('click', {}, touch.under).reached, false, 'the touch ended, without a pointerup');
 });
@@ -80,7 +82,7 @@ test('on a phone nothing in a message is selected or called up by a press; “Se
   assert.match(css, /\.msg \.bubble\.selectable \{ -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; \}/); assert.ok(css.indexOf('.msg .bubble.selectable') > css.indexOf('.msg:not(.editing) .bubble'), 'it comes after, so it wins');
   assert.match(css, /\.bubble \{[^}]*-webkit-touch-callout: none; touch-action: manipulation; \}/); assert.ok(!/\.bubble \{[^}]*user-select: text/.test(css));
   assert.match(app, /S\.selecting = m\.id; b\.classList\.add\('selectable'\)/); assert.match(app, /class: `bubble\$\{S\.selecting === m\.id \? ' selectable' : ''\}`/, 'kept when the page is drawn again');
-  assert.match(app, /if \(S\.selecting && !e\.target\.closest\?\.\('\.bubble\.selectable'\)\) endSelect\(\)/); assert.match(app, /e\.key === 'Escape' && S\.selecting/); assert.match(app, /if \(id && !S\.press && !S\.selecting\)/, 'the poll does not draw over a selection');
+  assert.match(app, /if \(S\.selecting && !e\.target\.closest\?\.\('\.bubble\.selectable'\)\) endSelect\(\)/); assert.match(app, /e\.key === 'Escape' && S\.selecting/); assert.match(app, /if \(id && busy\(\)\) S\.later = true; else if \(id\) \{ const d = await S\.src\.messages\(id\); if \(busy\(\)\) S\.later = true; else if/, 'the poll draws over neither, also when it began before them'); assert.match(app, /function later\(\) \{ if \(!S\.later\) return; setTimeout\(\(\) => \{ if \(S\.later && !busy\(\)\) \{ S\.later = false; refresh\(\); \} \}, 0\); \}/, 'and it looks again when they end'); assert.ok(/S\.selecting = null;[^\n]*later\(\); \}/.test(app) && /replaceChildren\(\); later\(\);/.test(app));
 });
 test('nothing moves in the page: no row beside the message, no shift before a swipe; motion is left out for who asks for less', () => {
   assert.match(app, /li\.style\.transform = dy < 30 && dx > SLOP_PX \?/); assert.match(css, /dialog\.press \{ position: fixed; inset: 0;/); assert.match(css, /\.press-lift \{ overflow: hidden;[^}]*pointer-events: none; \}/);

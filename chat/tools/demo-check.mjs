@@ -201,12 +201,12 @@ for (const [w, hgt] of [[390, 844], [1280, 800]]) for (const dark of [false, tru
   const rect = (sel) => page.evaluate((x) => { const r = document.querySelector(x).getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round); }, sel);
   // On a phone: held still past 400 ms, lifted, and the click a phone may send after it lands on whatever is under the finger now.
   const press = async (id) => { if (w > 800) { await page.locator(`#m-${id} .bubble`).hover(); await page.locator(`#m-${id} .tools button`).click(); return; } const b = page.locator(`#m-${id} .bubble`); const box = await b.boundingBox(); const at = { pointerType: 'touch', pointerId: 1, isPrimary: true, clientX: box.x + 20, clientY: box.y + 10 };
-    await b.dispatchEvent('pointerdown', at); await page.waitForTimeout(450); await page.waitForSelector('#press[open]'); await b.dispatchEvent('pointerup', at); await page.evaluate(() => { const r = document.querySelector('#press-menu [data-act="copy"]').getBoundingClientRect(); document.elementFromPoint(r.left + 20, r.top + 10).click(); }); };
+    await b.dispatchEvent('pointerdown', at); await page.waitForTimeout(450); await page.waitForSelector('#press[open]'); await b.dispatchEvent('pointerup', at); await page.evaluate(() => { const r = document.querySelector('#press-menu [data-act="copy"]').getBoundingClientRect(); document.elementFromPoint(r.left + 20, r.top + 10).click(); document.querySelector('#press-menu [data-act="reply"]').click(); }); await page.waitForTimeout(400); }; // two clicks at once: neither is the person's; then past the guard
   is(`${T}: clean`, [await shown('1'), await page.locator('#press[open]').count()], [false, 0]);
   if (w < 800) is(`${T}: a phone selects nothing by a press`, await page.evaluate(() => getComputedStyle(document.querySelector('#m-1 .bubble')).userSelect), 'none');
   const before = await rect('#m-1 .bubble'); await press('1');
   is(`${T}: the message in place, not moved, not shrunk`, [await rect('#m-1 .bubble'), await rect('#press-lift')], [before, before]);
-  is(`${T}: open after the press's own click, nothing copied, nothing selected`, [await page.locator('#press[open]').count(), await page.locator('#toast.show').count(), await page.evaluate(() => getSelection().isCollapsed)], [1, 0, true]);
+  is(`${T}: open after the press's own clicks, nothing copied, no reply begun, nothing selected`, [await page.locator('#press[open]').count(), await page.locator('#toast.show').count(), await page.locator('#reply-bar').isVisible(), await page.evaluate(() => getSelection().isCollapsed)], [1, 0, false, true]);
   const pill = await page.locator('#press-react .react-one').evaluateAll((l) => l.map((b) => { const r = b.getBoundingClientRect(); return [b.textContent, r.width >= 44 && r.height >= 44, r.left >= 0 && r.right <= innerWidth]; }));
   is(`${T}: the quick set`, pill, ['👍', '❤️', '👎', '😂', '🎉', '+'].map((e) => [e, true, true]));
   const menu = await page.evaluate(() => { const l = [...document.querySelectorAll('#press-menu [role="menuitem"]')]; const r = document.getElementById('press-menu').getBoundingClientRect(); return [l.map((b) => b.textContent), document.activeElement.dataset.act, r.top >= 0 && r.bottom <= innerHeight]; });
@@ -235,6 +235,15 @@ await live('the message menu by keyboard, and Select text', async (s, page) => {
   const sel = () => page.evaluate(() => [String(getSelection()).trim(), [...document.querySelectorAll('.bubble.selectable')].map((b) => b.closest('.msg').id)]);
   is('Select text: that message only', await sel(), ['The draft is ready.', ['m-1']]); await page.keyboard.press('Escape'); is('Escape ends it', await sel(), ['', []]);
   await page.locator('#m-2 .bubble').hover(); await page.locator('#m-2 .tools button').click(); await page.mouse.click(5, 5); await page.waitForSelector('#press:not([open])', { state: 'attached' }); is('a tap beside it closes it, focus to the button', await act(), await page.locator('#m-2 .tools button').getAttribute('aria-label'));
+}, { first: [['1', 'agent:gtm', 'The draft is ready.'], ['2', 'agent:gtm', 'The price changes on Monday.']] });
+// A look at the chat that began before "Select text" and ends during it leaves the selection; what it brought is drawn when the selection ends.
+await live('a slow look never clears a selection, and the page is drawn again when it ends', async (s, page) => { await page.setViewportSize({ width: 1280, height: 800 }); await s.open();
+  let go; s.hold = new Promise((ok) => { go = ok; }); await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await page.waitForTimeout(80);
+  await page.locator('#m-1 .tools button').focus(); await page.keyboard.press('Enter'); await page.locator('#press-menu [data-act="select"]').click();
+  const sel = () => page.evaluate(() => [String(getSelection()).trim(), !!document.querySelector('#m-1 .bubble.selectable'), !!document.getElementById('m-3')]);
+  is('selected while the look waits', await sel(), ['The draft is ready.', true, false]);
+  s.msgs.push(s.m('3', 'agent:gtm', 'A new one.')); go(0); await page.waitForTimeout(300); is('the look ended: the selection stays, nothing drawn over it', await sel(), ['The draft is ready.', true, false]);
+  await page.keyboard.press('Escape'); await page.waitForSelector('#m-3'); is('the selection ended: the page is drawn again', await sel(), ['', false, true]);
 }, { first: [['1', 'agent:gtm', 'The draft is ready.'], ['2', 'agent:gtm', 'The price changes on Monday.']] });
 // The full picker from the quick set, and :shortcodes: in the box (our own list).
 for (const [w, hgt] of [[390, 844], [1280, 800]]) for (const dark of [false, true]) await live(`the full picker and :shortcodes:, at ${w}${dark ? ', dark' : ''}: search, groups, a choice is a reaction; in the box a code becomes its emoji and nothing is sent`, async (s, page) => { await page.setViewportSize({ width: w, height: hgt }); await page.emulateMedia({ colorScheme: dark ? 'dark' : 'light' }); await s.open(); const T = `${w}${dark ? ' dark' : ''}`;

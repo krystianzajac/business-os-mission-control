@@ -1,7 +1,7 @@
 // A long press on a message, without a page: what the finger does is decided here, so that the tests can play it.
 // Held still for HOLD_MS it opens; moved more than SLOP_PX, scrolled, or lifted sooner it does nothing. The click that ends a
-// press that opened something is the press's own, wherever it lands: it is swallowed, and so is any click until the finger is up
-// and GUARD_MS have passed. A mouse never long-presses (it has a button for that).
+// press that opened something is the press's own, wherever it lands: every click is swallowed until the finger is up and GUARD_MS have
+// passed, however many come. A mouse never long-presses (it has a button for that).
 export const HOLD_MS = 400; export const SLOP_PX = 10; export const GUARD_MS = 350;
 
 /** env: { root (document), now, setTimeout, clearTimeout }. attach(el, open, skip): open() after a still hold; skip(e) leaves the press to the browser. */
@@ -13,7 +13,7 @@ export function createPress({ root, now, setTimeout: later, clearTimeout: stop }
   const lift = (e) => { if (held !== null && (e.pointerId === undefined || e.pointerId === held)) { held = null; until = now() + GUARD_MS; } };
   for (const t of ['pointerup', 'pointercancel', 'touchend', 'touchcancel']) root.addEventListener(t, lift, true);
   root.addEventListener('pointerdown', (e) => { if (held !== null && e.pointerId !== held) held = null; }, true); // a new finger: the old one is up
-  root.addEventListener('click', (e) => { if (held !== null || now() < until) { e.preventDefault(); e.stopImmediatePropagation(); until = -Infinity; } }, true);
+  root.addEventListener('click', (e) => { if (held !== null || now() < until) { e.preventDefault(); e.stopImmediatePropagation(); } }, true); // the deadline stands: a second click is no more the person's than the first
   root.addEventListener('scroll', cancel, { capture: true, passive: true });
   return {
     cancel,

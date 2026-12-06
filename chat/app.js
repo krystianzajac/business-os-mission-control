@@ -583,7 +583,7 @@ function backTo({ m, from }) { const li = document.getElementById(`m-${m.id}`); 
 /** keep: the chosen action puts focus where it belongs (the box, a sheet, the words); otherwise it goes back to the message. */
 function closePress(keep) {
   const p = S.press; if (!p) return;
-  S.press = null; if ($('press').open) $('press').close(); $('press-lift').replaceChildren();
+  S.press = null; if ($('press').open) $('press').close(); $('press-lift').replaceChildren(); later();
   if (!keep) backTo(p)?.focus({ preventScroll: true });
 }
 /** "Select text": that message's words, and only its, can be selected as the phone selects; it ends with a tap elsewhere or Escape. */
@@ -592,7 +592,9 @@ function beginSelect(m) {
   S.selecting = m.id; b.classList.add('selectable');
   try { getSelection().selectAllChildren(b.querySelector('.content') || b); } catch { /* selected by hand */ }
 }
-function endSelect() { const id = S.selecting; if (!id) return; S.selecting = null; document.getElementById(`m-${id}`)?.querySelector('.bubble')?.classList.remove('selectable'); }
+function endSelect() { const id = S.selecting; if (!id) return; S.selecting = null; document.getElementById(`m-${id}`)?.querySelector('.bubble')?.classList.remove('selectable'); later(); }
+/** A look that came while the menu or a selection was open, taken again now that neither is (after the action chosen, which may start one). */
+function later() { if (!S.later) return; setTimeout(() => { if (S.later && !busy()) { S.later = false; refresh(); } }, 0); }
 /** The full picker: our own list, grouped as a phone groups it, with search over our names and shortcodes. */
 function openPicker(m, from) {
   const grid = (l) => h('div', { class: 'emoji-grid' }, ...l.map((x) => h('button', { type: 'button', class: 'emoji-one', 'aria-label': x.name, title: `${x.name} ${x.codes[0]}`, text: x.e, onclick: () => { $('profile').close(); reactTo(m, x.e, !mineIn(m, x.e)); from?.focus(); } })));
@@ -815,12 +817,14 @@ async function route() {
   renderHome();
 }
 
-async function refresh() { // a message's open menu or selection is not drawn over: the next look draws it
+// A message's open menu or selection is never drawn over, whenever the look began: what it brought waits, and is fetched again when they end.
+const busy = () => !!(S.press || S.selecting);
+async function refresh() {
   if (document.visibilityState !== 'visible') return;
   try {
     const list = await S.src.conversations(); S.conversations = list;
     const id = S.current?.id;
-    if (id && !S.press && !S.selecting) { const d = await S.src.messages(id); if (S.current?.id === id && d.conversation.id === id) { const was = `${S.current.room} ${S.current.past}`; takeIn(d); if (was !== `${S.current.room} ${S.current.past}`) { if (S.current.past) VOICE.drop(); $('composer').hidden = !!S.current.past; $('gone').hidden = !S.current.past; renderConvHead(); } renderMessages('refresh'); } } // another chat may be open by now
+    if (id && busy()) S.later = true; else if (id) { const d = await S.src.messages(id); if (busy()) S.later = true; else if (S.current?.id === id && d.conversation.id === id) { const was = `${S.current.room} ${S.current.past}`; takeIn(d); if (was !== `${S.current.room} ${S.current.past}`) { if (S.current.past) VOICE.drop(); $('composer').hidden = !!S.current.past; $('gone').hidden = !S.current.past; renderConvHead(); } renderMessages('refresh'); } } // another chat may be open by now
     renderHome();
   } catch { /* transient; next poll retries */ }
 }
